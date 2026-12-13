@@ -1,0 +1,6 @@
+// Today in Nigeria (WAT, UTC+1, no daylight saving).  The Service clock is UTC, so
+// DateTime.LocalNow() would be wrong there.
+let
+    Source = Date.From(DateTimeZone.SwitchZone(DateTimeZone.UtcNow(), 1))
+in
+    Source

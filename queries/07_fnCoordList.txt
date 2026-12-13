@@ -1,0 +1,8 @@
+// "7.5387,7.6426,..." in LocationKey order.  en-US culture so the decimal separator is
+// always "." (some locales write "7,5387", which would break the comma-separated list).
+(field as text) as text =>
+let
+    Values = Table.Column(Table.Sort(ref_Locations, {{"LocationKey", Order.Ascending}}), field),
+    Joined = Text.Combine(List.Transform(Values, each Number.ToText(_, "F4", "en-US")), ",")
+in
+    Joined

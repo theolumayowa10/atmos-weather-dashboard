@@ -1,0 +1,18 @@
+// Turns the "hourly" or "daily" block (a record of equal-length arrays) of every
+// location object into one long table, adding LocationKey by list position.
+(objects as list, block as text) as table =>
+let
+    Keys = List.Sort(ref_Locations[LocationKey]),
+    PerLocation = List.Transform(
+        List.Positions(objects),
+        (i) =>
+            let
+                b = Record.Field(objects{i}, block),
+                t = Table.FromColumns(Record.FieldValues(b), Record.FieldNames(b)),
+                k = Table.AddColumn(t, "LocationKey", each Keys{i}, Int64.Type)
+            in
+                k
+    ),
+    Combined = Table.Combine(PerLocation)
+in
+    Combined

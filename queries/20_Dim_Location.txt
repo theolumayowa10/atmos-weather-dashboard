@@ -1,0 +1,11 @@
+// Static: no web dependency, so it never triggers an API call during refresh.
+let
+    Source = ref_Locations,
+    Ordered = Table.ReorderColumns(
+        Source,
+        {"LocationKey", "LocationName", "ShortLabel", "State", "Role", "BoundaryID", "Latitude", "Longitude",
+         "GridLat", "GridLon", "GridElevation_m", "Era5LandLat", "Era5LandLon", "Era5Lat", "Era5Lon",
+         "PrecipCellGroup", "PrecipCellShared", "SortOrder"}
+    )
+in
+    Ordered

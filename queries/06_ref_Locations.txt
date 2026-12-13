@@ -1,0 +1,44 @@
+// 20 locations in LocationKey order.  This order is the contract for every call:
+// Open-Meteo returns one object per coordinate pair, in request order.
+// Latitude/Longitude: requested points (Ondo: centroids of GRID3 2022 LGA boundaries,
+// geoBoundaries gbOpen NGA ADM2).  Cell columns are the grid points Open-Meteo actually
+// returned, verified 5-6 Nov 2026 and kept static so Dim_Location needs no web call:
+//   Grid*      default archive/forecast model (~8 km)       - operational data
+//   Era5Land*  models=era5_land, 0.1 deg (~11 km)           - temperature normals/anomalies
+//   Era5*      models=era5, 0.25 deg (~28 km)               - rainfall normals/anomalies
+// PrecipCellGroup is identical for locations sharing an ERA5 cell (1+4, 5+6): their
+// rainfall normals and anomalies are identical by construction.
+let
+    Source = #table(
+        type table [
+            LocationKey = Int64.Type, LocationName = text, ShortLabel = text, State = text,
+            Role = text, BoundaryID = nullable text, Latitude = number, Longitude = number,
+            GridLat = number, GridLon = number, GridElevation_m = number,
+            Era5LandLat = number, Era5LandLon = number, Era5Lat = number, Era5Lon = number,
+            PrecipCellGroup = text, PrecipCellShared = logical, SortOrder = Int64.Type
+        ],
+        {
+            { 1, "Akoko North East"  , "Akoko NE"    , "Ondo" , "Focus"    , "59680162B30693560799830" , 7.5387, 5.8185, 7.557118, 5.811385, 383, 7.5, 5.8, 7.5, 5.75, "E5 7.50,5.75", true, 1},
+            { 2, "Akoko North West"  , "Akoko NW"    , "Ondo" , "Focus"    , "59680162B56866992006033" , 7.6426, 5.7947, 7.6274166, 5.8163266, 449, 7.6, 5.8, 7.75, 5.75, "E5 7.75,5.75", false, 2},
+            { 3, "Akoko South East"  , "Akoko SE"    , "Ondo" , "Focus"    , "59680162B2512996274201"  , 7.4297, 5.9087, 7.41652, 5.8778625, 531, 7.4, 5.9, 7.5, 6, "E5 7.50,6.00", false, 3},
+            { 4, "Akoko South West"  , "Akoko SW"    , "Ondo" , "Focus"    , "59680162B66461609617276" , 7.3984, 5.6876, 7.41652, 5.7251906, 298, 7.4, 5.7, 7.5, 5.75, "E5 7.50,5.75", true, 4},
+            { 5, "Akure North"       , "Akure North" , "Ondo" , "Focus"    , "59680162B82334724733824" , 7.2650, 5.3179, 7.275923, 5.334462, 337, 7.3, 5.3, 7.25, 5.25, "E5 7.25,5.25", true, 5},
+            { 6, "Akure South"       , "Akure South" , "Ondo" , "Focus"    , "59680162B21108805782195" , 7.1876, 5.2138, 7.205624, 5.1776648, 338, 7.2, 5.2, 7.25, 5.25, "E5 7.25,5.25", true, 6},
+            { 7, "Ese Odo"           , "Ese Odo"     , "Ondo" , "Focus"    , "59680162B74748273614391" , 6.2229, 4.9687, 6.2214413, 4.966555, 6, 6.2, 5, 6.25, 5, "E5 6.25,5.00", false, 7},
+            { 8, "Idanre"            , "Idanre"      , "Ondo" , "Focus"    , "59680162B2298430697284"  , 6.9783, 5.1960, 6.9947276, 5.1645565, 202, 7, 5.2, 7, 5.25, "E5 7.00,5.25", false, 8},
+            { 9, "Ifedore"           , "Ifedore"     , "Ondo" , "Focus"    , "59680162B99856631560735" , 7.3574, 5.1141, 7.3462214, 5.1101694, 398, 7.4, 5.1, 7.25, 5, "E5 7.25,5.00", false, 9},
+            {10, "Ilaje"             , "Ilaje"       , "Ondo" , "Focus"    , "59680162B44253410475450" , 6.2212, 4.7737, 6.2214413, 4.740803, 5, 6.2, 4.8, 6.25, 4.75, "E5 6.25,4.75", false, 10},
+            {11, "Ile Oluji/Okeigbo" , "Ile Oluji"   , "Ondo" , "Focus"    , "59680162B60046857326615" , 7.2452, 4.8578, 7.275923, 4.8772225, 242, 7.2, 4.9, 7.25, 4.75, "E5 7.25,4.75", false, 11},
+            {12, "Irele"             , "Irele"       , "Ondo" , "Focus"    , "59680162B53064832422435" , 6.5223, 5.0044, 6.5026364, 4.9832215, 34, 6.5, 5, 6.5, 5, "E5 6.50,5.00", false, 12},
+            {13, "Odigbo"            , "Odigbo"      , "Ondo" , "Focus"    , "59680162B61774592523326" , 6.7566, 4.7366, 6.7838316, 4.7727275, 145, 6.8, 4.7, 6.75, 4.75, "E5 6.75,4.75", false, 13},
+            {14, "Okitipupa"         , "Okitipupa"   , "Ondo" , "Focus"    , "59680162B5540117047510"  , 6.5535, 4.7161, 6.572935, 4.6851387, 53, 6.6, 4.7, 6.5, 4.75, "E5 6.50,4.75", false, 14},
+            {15, "Ondo East"         , "Ondo East"   , "Ondo" , "Focus"    , "59680162B42065071303183" , 7.0707, 4.9514, 7.0650263, 4.9408784, 214, 7.1, 5, 7, 5, "E5 7.00,5.00", false, 15},
+            {16, "Ondo West"         , "Ondo West"   , "Ondo" , "Focus"    , "59680162B72514771239598" , 6.9911, 4.7294, 6.9947276, 4.7088604, 150, 7, 4.7, 7, 4.75, "E5 7.00,4.75", false, 16},
+            {17, "Ose"               , "Ose"         , "Ondo" , "Focus"    , "59680162B83455285452940" , 7.0464, 5.7338, 7.0650263, 5.7010136, 177, 7, 5.7, 7, 5.75, "E5 7.00,5.75", false, 17},
+            {18, "Owo"               , "Owo"         , "Ondo" , "Focus"    , "59680162B88663407419721" , 7.1510, 5.5644, 7.1353254, 5.553677, 289, 7.2, 5.6, 7.25, 5.5, "E5 7.25,5.50", false, 18},
+            {19, "Lagos (central)"   , "Lagos"       , "Lagos", "Benchmark", null                      , 6.5244, 3.3792, 6.5026364, 3.397651, 8, 6.5, 3.4, 6.5, 3.5, "E5 6.50,3.50", false, 19},
+            {20, "Abuja"             , "Abuja"       , "FCT"  , "Benchmark", null                      , 9.0765, 7.3986, 9.103691, 7.4025974, 456, 9.1, 7.4, 9, 7.5, "E5 9.00,7.50", false, 20}
+        }
+    )
+in
+    Source

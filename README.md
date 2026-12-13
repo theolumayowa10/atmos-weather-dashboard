@@ -2,7 +2,11 @@
 
 A weather dashboard for **Ondo State's 18 LGAs**, with **Lagos and Abuja as benchmarks**. Its layout takes inspiration from Apple Weather. It shows the forecast and recent conditions, and turns them into planning guidance for farm work. Every guidance rule is tied to a cited source.
 
-**Full case study:** https://claude.ai/artifact/YSDc6N26Dnn91dQDYq3j1Q
+Every morning in Ondo State someone needs to know whether they can work on the farm today. Atmos turns free Open-Meteo data into that answer: today's conditions, the next 10 days, comparisons with 1991-2020 normals, and planning rules for spray windows, field-work days and heat stress.
+
+![Today page](01_today_dark.jpg)
+
+![Planning page](13_planning_dark.jpg)
 
 ## Pages (each in a dark and a light theme)
 
@@ -29,5 +33,28 @@ A weather dashboard for **Ondo State's 18 LGAs**, with **Lagos and Abuja as benc
 ## Build
 Power BI Desktop (DAX, Power Query) with Deneb (Vega-Lite) custom visuals. The visual specs are generated in Python.
 
-## Screenshots
-See `01_today_dark.jpg` … `16_evidence.jpg` in this folder.
+## Planning rules
+- **Cowpea spray window:** estimated wind at 2 m of 6 km/h or less, 0 mm rain, and rain chance of 30% or less in that block and the next (06-09, 09-12 or 15-18). Adapted from IITA's cowpea production guide.
+- **Field-work day:** under 5 mm of rain that day and under 10 mm the day before (Provisional).
+- **Heat stress:** hours in each NOAA Heat Index category.
+- **Maize flowering heat:** daytime high of 37.9 °C or more. Off by default.
+- **Unusual day:** a high or low more than 2 standard deviations from the 1991-2020 normal, or rain above the 95th percentile.
+
+## Limitations
+- Values are model grid-cell averages, not weather-station readings.
+- Wind at 2 m is estimated from 10 m wind, and gusts are ignored in the spray test.
+- The Heat Index assumes shade and light wind; it is not an occupational exposure limit.
+- This is not agronomic advice. Follow the product label.
+
+## What is in this repository
+| Path | Contents |
+|---|---|
+| `01_…jpg` to `16_…jpg` | Screenshots of the pages in dark and light themes |
+| `queries/` | Power Query (M) code, one file per query |
+| `dax/` | DAX measures |
+| `scripts/` | Python that generates the Compare, Unusual, Planning and tooltip visuals |
+| `powerbi/` | Report theme and icon licence |
+
+The `.pbix` file is not included. To use the normals query, point `pNormalsLocalPath` at your own copy of the normals CSV.
+
+Boundaries: geoBoundaries, sourced from GRID3 (CC BY 4.0). Icons: Meteocons by Bas Milius (MIT).

@@ -1,0 +1,14 @@
+// Default model (operational history).  Referenced by: Fact_Hourly.
+let
+    Query = [
+        latitude = fnCoordList("Latitude"),
+        longitude = fnCoordList("Longitude"),
+        start_date = Date.ToText(pArchiveStart, "yyyy-MM-dd"),
+        end_date = Date.ToText(pArchiveEnd, "yyyy-MM-dd"),
+        hourly = "temperature_2m,relative_humidity_2m,dew_point_2m,apparent_temperature,precipitation,weather_code,pressure_msl,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m,is_day",
+        timezone = "Africa/Lagos"
+    ],
+    Source = fnOpenMeteo("https://archive-api.open-meteo.com", "v1/archive", Query),
+    Long = fnBlockToTable(Source, "hourly") meta [RequestLog = Value.Metadata(Source)[RequestLog]]
+in
+    Long

@@ -1,0 +1,150 @@
+// Forecast hours from today, grouped to location x day x 3-hour block.  Outdoor Score
+// (Methods tab section 1) and cowpea spray rules AG1-AG3 (section 3).
+let
+    Fc = fnTidyHourly(stg_ForecastHourly, "Forecast"),
+    AddDate = Table.AddColumn(Fc, "Date", each Date.From([DateTime]), type date),
+    Future = Table.SelectRows(AddDate, each [Date] >= pTodayWAT),
+    AddBlock = Table.AddColumn(Future, "BlockKey", each Number.IntegerDivide(Time.Hour([DateTime]), 3), Int64.Type),
+    AddHI = Table.AddColumn(AddBlock, "HeatIndex_C", each fnHeatIndexC([Temp_C], [RH_pct]), type number),
+    Grouped = Table.Group(
+        AddHI, {"LocationKey", "Date", "BlockKey"},
+        {
+            {"HoursInBlock", each Table.RowCount(_), Int64.Type},
+            {"AppTempMax_C", each List.Max([ApparentTemp_C]), type number},
+            {"PrecipProbMax_pct", each List.Max([PrecipProb_pct]), type number},
+            {"PrecipSum_mm", each List.Sum([Precip_mm]), type number},
+            {"UVMax", each let m = List.Max([UV]) in if m = null then null else Number.Round(m, 0, RoundingMode.AwayFromZero), type number},
+            {"Wind10mMax_kmh", each List.Max([Wind10m_kmh]), type number},
+            {"GustMax_kmh", each List.Max([Gust10m_kmh]), type number},
+            {"HeatIndexMax_C", each List.Max([HeatIndex_C]), type number},
+            {"HasThunder", each if List.ContainsAny([WeatherCode], {95, 96, 99}) then 1 else 0, Int64.Type}
+        }
+    ),
+    AddStart = Table.AddColumn(Grouped, "BlockStart", each [Date] & #time([BlockKey] * 3, 0, 0), type datetime),
+    AddW2 = Table.AddColumn(AddStart, "Wind2mMax_kmh", each if [Wind10mMax_kmh] = null then null else [Wind10mMax_kmh] * 0.748, type number),
+
+    // Next block's rain chance (rule AG3), by location; crosses midnight
+    Next = Table.SelectColumns(AddW2, {"LocationKey", "BlockStart", "PrecipProbMax_pct"}),
+    NextKeyed = Table.TransformColumns(
+        Table.RenameColumns(Next, {{"BlockStart", "PrevBlockStart"}, {"PrecipProbMax_pct", "NextBlockPrecipProbMax_pct"}}),
+        {{"PrevBlockStart", each _ - #duration(0, 3, 0, 0), type datetime}}
+    ),
+    JNext = Table.NestedJoin(AddW2, {"LocationKey", "BlockStart"}, NextKeyed, {"LocationKey", "PrevBlockStart"}, "NB", JoinKind.LeftOuter),
+    XNext = Table.ExpandTableColumn(JNext, "NB", {"NextBlockPrecipProbMax_pct"}),
+
+    // Outdoor Score sub-scores
+    SRain = Table.AddColumn(XNext, "S_Rain", each if [PrecipProbMax_pct] = null then null else 100 - [PrecipProbMax_pct], type number),
+    SHeat = Table.AddColumn(
+        SRain, "S_Heat",
+        each
+            let t = [AppTempMax_C] in
+            if t = null then null
+            else if t < 10 then 50
+            else if t < 18 then 50 + 50 * (t - 10) / 8
+            else if t <= 27 then 100
+            else if t <= 32 then 100 - 30 * (t - 27) / 5
+            else if t <= 38 then 70 - 40 * (t - 32) / 6
+            else if t <= 44 then 30 - 30 * (t - 38) / 6
+            else 0,
+        type number
+    ),
+    SUV = Table.AddColumn(
+        SHeat, "S_UV",
+        each
+            let u = [UVMax] in
+            if u = null then null else if u <= 2 then 100 else if u <= 5 then 75 else if u <= 7 then 50 else if u <= 10 then 20 else 0,
+        type number
+    ),
+    SWind = Table.AddColumn(
+        SUV, "S_Wind",
+        each
+            let w = [Wind10mMax_kmh] in
+            if w = null then null
+            else if w <= 19 then 100
+            else if w <= 38 then 100 - 50 * (w - 19) / 19
+            else if w <= 49 then 50 - 30 * (w - 38) / 11
+            else if w < 50 then 20 - 20 * (w - 49)
+            else 0,
+        type number
+    ),
+    AddInputs = Table.AddColumn(SWind, "InputsAvailable", each List.Count(List.RemoveNulls({[S_Rain], [S_Heat], [S_UV], [S_Wind]})), Int64.Type),
+    AddRaw = Table.AddColumn(
+        AddInputs, "ScoreRaw",
+        each
+            if [S_Rain] = null or [InputsAvailable] < 3 then null
+            else
+                let
+                    parts = List.Select({{0.35, [S_Rain]}, {0.30, [S_Heat]}, {0.20, [S_UV]}, {0.15, [S_Wind]}}, each _{1} <> null),
+                    wsum = List.Sum(List.Transform(parts, each _{0})),
+                    total = List.Sum(List.Transform(parts, each _{0} * _{1}))
+                in
+                    Number.Round(total / wsum, 0, RoundingMode.AwayFromZero),
+        type number
+    ),
+    AddCap = Table.AddColumn(
+        AddRaw, "Cap",
+        each List.Min(List.RemoveNulls({
+            if [HasThunder] = 1 then 20 else null,
+            if [GustMax_kmh] <> null and [GustMax_kmh] >= 50 then 30 else null,
+            if [HeatIndexMax_C] <> null and [HeatIndexMax_C] >= 39.4 then 30 else null})),
+        type number
+    ),
+    AddCapReason = Table.AddColumn(
+        AddCap, "CapReason",
+        each
+            let r = List.RemoveNulls({
+                if [HasThunder] = 1 then "Thunderstorm forecast" else null,
+                if [GustMax_kmh] <> null and [GustMax_kmh] >= 50 then "Strong gusts" else null,
+                if [HeatIndexMax_C] <> null and [HeatIndexMax_C] >= 39.4 then "Heat danger" else null})
+            in if List.IsEmpty(r) then null else Text.Combine(r, "; "),
+        type text
+    ),
+    AddCaution = Table.AddColumn(
+        AddCapReason, "CautionText",
+        each if [HeatIndexMax_C] <> null and [HeatIndexMax_C] >= 32.2 and [HeatIndexMax_C] < 39.4 then "Heat caution: hydrate and take breaks" else null,
+        type text
+    ),
+    AddScore = Table.AddColumn(AddCaution, "OutdoorScore", each if [ScoreRaw] = null then null else if [Cap] = null then [ScoreRaw] else List.Min({[ScoreRaw], [Cap]}), type number),
+    AddBand = Table.AddColumn(
+        AddScore, "OutdoorBand",
+        each let s = [OutdoorScore] in
+            if s = null then "Insufficient data" else if s >= 80 then "Good" else if s >= 60 then "Fair" else if s >= 40 then "Poor" else "Unfavourable",
+        type text
+    ),
+
+    // Cowpea spray rules
+    AG1 = Table.AddColumn(AddBand, "AG1_Pass", each if [Wind2mMax_kmh] <> null and [Wind2mMax_kmh] <= 6 then 1 else 0, Int64.Type),
+    AG2 = Table.AddColumn(AG1, "AG2_Pass", each if List.Contains({2, 3, 5}, [BlockKey]) then 1 else 0, Int64.Type),
+    AG3 = Table.AddColumn(
+        AG2, "AG3_Pass",
+        each if [PrecipSum_mm] = 0 and [PrecipProbMax_pct] <> null and [PrecipProbMax_pct] <= 30
+                and [NextBlockPrecipProbMax_pct] <> null and [NextBlockPrecipProbMax_pct] <= 30 then 1 else 0,
+        Int64.Type
+    ),
+    AddSpray = Table.AddColumn(AG3, "SprayWindow", each if [AG1_Pass] = 1 and [AG2_Pass] = 1 and [AG3_Pass] = 1 then 1 else 0, Int64.Type),
+    AddFail = Table.AddColumn(
+        AddSpray, "SprayFailReason",
+        each
+            let r = List.RemoveNulls({
+                if [AG1_Pass] = 0 then "Wind above 6 km/h at 2 m" else null,
+                if [AG2_Pass] = 0 then "Outside spray blocks" else null,
+                if [AG3_Pass] = 0 then (if [NextBlockPrecipProbMax_pct] = null then "Next block not forecast" else "Rain risk") else null})
+            in if List.IsEmpty(r) then null else Text.Combine(r, "; "),
+        type text
+    ),
+    Ordered = Table.SelectColumns(
+        AddFail,
+        {"LocationKey", "Date", "BlockKey", "BlockStart", "HoursInBlock", "AppTempMax_C", "PrecipProbMax_pct",
+         "NextBlockPrecipProbMax_pct", "PrecipSum_mm", "UVMax", "Wind10mMax_kmh", "Wind2mMax_kmh", "GustMax_kmh",
+         "HeatIndexMax_C", "HasThunder", "S_Rain", "S_Heat", "S_UV", "S_Wind", "InputsAvailable", "ScoreRaw", "Cap",
+         "CapReason", "CautionText", "OutdoorScore", "OutdoorBand", "AG1_Pass", "AG2_Pass", "AG3_Pass", "SprayWindow",
+         "SprayFailReason"}
+    ),
+    WithLog = Table.AddColumn(Ordered, "_RequestLog", each Value.Metadata(stg_ForecastHourly)[RequestLog]? ?? "no log", type text)
+in
+    WithLog
+
+
+// =====================================================================================
+// Remaining dimensions
+// =====================================================================================

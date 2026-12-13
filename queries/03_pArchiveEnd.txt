@@ -1,0 +1,5 @@
+// Archive is requested to yesterday; the real cutoff is read from the data later.
+let
+    Source = Date.AddDays(pTodayWAT, -1)
+in
+    Source

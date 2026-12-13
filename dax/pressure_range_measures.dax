@@ -1,0 +1,16 @@
+// Display folder: Tiles. Window = the 365 days (8,760 hours) ending at Now Hour.
+Pressure Min 1y =
+VAR _H = [Now Hour]
+VAR _E = 1 / 2880
+RETURN
+    IF ( [Selected Location Count] = 1,
+        CALCULATE ( MIN ( Fact_Hourly[PressureMSL_hPa] ), REMOVEFILTERS ( Dim_Date ), REMOVEFILTERS ( Dim_Hour ),
+            Fact_Hourly[DateTime] > _H - 365 + _E && Fact_Hourly[DateTime] < _H + _E ) )
+
+Pressure Max 1y =
+VAR _H = [Now Hour]
+VAR _E = 1 / 2880
+RETURN
+    IF ( [Selected Location Count] = 1,
+        CALCULATE ( MAX ( Fact_Hourly[PressureMSL_hPa] ), REMOVEFILTERS ( Dim_Date ), REMOVEFILTERS ( Dim_Hour ),
+            Fact_Hourly[DateTime] > _H - 365 + _E && Fact_Hourly[DateTime] < _H + _E ) )

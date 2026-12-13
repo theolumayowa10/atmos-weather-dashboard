@@ -1,0 +1,32 @@
+// Renames Open-Meteo hourly fields to model names, adds any field the source lacks as
+// null (archive has no precipitation_probability, visibility or uv_index), types every
+// column and tags DataSource.
+(t as table, dataSource as text) as table =>
+let
+    Map = {
+        {"time", "DateTime"}, {"temperature_2m", "Temp_C"}, {"relative_humidity_2m", "RH_pct"},
+        {"dew_point_2m", "DewPoint_C"}, {"apparent_temperature", "ApparentTemp_C"},
+        {"precipitation", "Precip_mm"}, {"precipitation_probability", "PrecipProb_pct"},
+        {"weather_code", "WeatherCode"}, {"cloud_cover", "CloudCover_pct"},
+        {"pressure_msl", "PressureMSL_hPa"}, {"wind_speed_10m", "Wind10m_kmh"},
+        {"wind_direction_10m", "WindDir_deg"}, {"wind_gusts_10m", "Gust10m_kmh"},
+        {"visibility", "Visibility_m"}, {"uv_index", "UV"}, {"is_day", "IsDay"}
+    },
+    Present = List.Select(Map, each Table.HasColumns(t, _{0})),
+    Renamed = Table.RenameColumns(t, Present),
+    Missing = List.Difference(List.Transform(Map, each _{1}), Table.ColumnNames(Renamed)),
+    WithAll = List.Accumulate(Missing, Renamed, (s, c) => Table.AddColumn(s, c, each null)),
+    Typed = Table.TransformColumnTypes(
+        WithAll,
+        {
+            {"DateTime", type datetime}, {"Temp_C", type number}, {"RH_pct", Int64.Type},
+            {"DewPoint_C", type number}, {"ApparentTemp_C", type number}, {"Precip_mm", type number},
+            {"PrecipProb_pct", Int64.Type}, {"WeatherCode", Int64.Type}, {"CloudCover_pct", Int64.Type},
+            {"PressureMSL_hPa", type number}, {"Wind10m_kmh", type number}, {"WindDir_deg", Int64.Type},
+            {"Gust10m_kmh", type number}, {"Visibility_m", type number}, {"UV", type number}, {"IsDay", Int64.Type}
+        },
+        "en-US"
+    ),
+    Tagged = Table.AddColumn(Typed, "DataSource", each dataSource, type text)
+in
+    Tagged

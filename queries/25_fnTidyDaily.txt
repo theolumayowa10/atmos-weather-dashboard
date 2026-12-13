@@ -1,0 +1,34 @@
+(t as table, dataSource as text) as table =>
+let
+    Map = {
+        {"time", "Date"}, {"weather_code", "WeatherCode"}, {"temperature_2m_max", "Tmax_C"},
+        {"temperature_2m_min", "Tmin_C"}, {"apparent_temperature_max", "AppTmax_C"},
+        {"apparent_temperature_min", "AppTmin_C"}, {"sunrise", "Sunrise"}, {"sunset", "Sunset"},
+        {"uv_index_max", "UVMax"}, {"precipitation_sum", "Precip_mm"}, {"precipitation_hours", "PrecipHours"},
+        {"precipitation_probability_max", "PrecipProbMax_pct"}, {"wind_speed_10m_max", "WindMax_kmh"},
+        {"wind_gusts_10m_max", "GustMax_kmh"}, {"et0_fao_evapotranspiration", "ET0_mm"}
+    },
+    Present = List.Select(Map, each Table.HasColumns(t, _{0})),
+    Renamed = Table.RenameColumns(t, Present),
+    Missing = List.Difference(List.Transform(Map, each _{1}), Table.ColumnNames(Renamed)),
+    WithAll = List.Accumulate(Missing, Renamed, (s, c) => Table.AddColumn(s, c, each null)),
+    Kept = Table.SelectColumns(WithAll, {"LocationKey"} & List.Transform(Map, each _{1})),
+    Typed = Table.TransformColumnTypes(
+        Kept,
+        {
+            {"Date", type date}, {"WeatherCode", Int64.Type}, {"Tmax_C", type number}, {"Tmin_C", type number},
+            {"AppTmax_C", type number}, {"AppTmin_C", type number}, {"Sunrise", type datetime},
+            {"Sunset", type datetime}, {"UVMax", type number}, {"Precip_mm", type number},
+            {"PrecipHours", type number}, {"PrecipProbMax_pct", Int64.Type}, {"WindMax_kmh", type number},
+            {"GustMax_kmh", type number}, {"ET0_mm", type number}
+        },
+        "en-US"
+    ),
+    Tagged = Table.AddColumn(Typed, "DataSource", each dataSource, type text)
+in
+    Tagged
+
+
+// =====================================================================================
+// Facts (Enable load ON)
+// =====================================================================================

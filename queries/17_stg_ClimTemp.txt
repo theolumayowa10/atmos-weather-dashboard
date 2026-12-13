@@ -1,0 +1,18 @@
+// ERA5-Land daily Tmax/Tmin for anomaly scoring (same model as the normals).
+// Latest ~6 days are null (ERA5 latency) -> ClimStatus "Pending".  Referenced by: Fact_Daily.
+let
+    Query = [
+        latitude = fnCoordList("Latitude"),
+        longitude = fnCoordList("Longitude"),
+        start_date = Date.ToText(pArchiveStart, "yyyy-MM-dd"),
+        end_date = Date.ToText(pArchiveEnd, "yyyy-MM-dd"),
+        daily = "temperature_2m_max,temperature_2m_min",
+        timezone = "Africa/Lagos",
+        models = "era5_land"
+    ],
+    Source = fnOpenMeteo("https://archive-api.open-meteo.com", "v1/archive", Query),
+    Long = fnBlockToTable(Source, "daily"),
+    Renamed = Table.RenameColumns(Long, {{"time", "Date"}, {"temperature_2m_max", "ClimTmax_C"}, {"temperature_2m_min", "ClimTmin_C"}}),
+    Typed = Table.TransformColumnTypes(Renamed, {{"Date", type date}, {"ClimTmax_C", type number}, {"ClimTmin_C", type number}}, "en-US")
+in
+    Typed meta [RequestLog = Value.Metadata(Source)[RequestLog]]

@@ -1,0 +1,258 @@
+DEFINE
+// ---------- Planning Page measures (display only; verdicts come from Power Query columns) ----------
+MEASURE _Measures[Pln Day Offset] =
+    VAR _D = SELECTEDVALUE ( Dim_Date[Date] )
+    RETURN IF ( NOT ISBLANK ( _D ), INT ( _D - [Report Date] ) )
+MEASURE _Measures[Pln One Location] =
+    IF ( [Selected Location Count] = 1, 1 )
+// Heatmap (Outdoor Score, AG-independent, Provisional)
+MEASURE _Measures[Pln In Plan] =
+    IF ( [Pln One Location] = 1 && NOT ISEMPTY ( Fact_PlanBlock ), 1 )
+MEASURE _Measures[Pln Score] = MAX ( Fact_PlanBlock[OutdoorScore] )
+MEASURE _Measures[Pln Band] = MAX ( Fact_PlanBlock[OutdoorBand] )
+MEASURE _Measures[Pln Inputs] = MAX ( Fact_PlanBlock[InputsAvailable] )
+MEASURE _Measures[Pln S Rain] = MAX ( Fact_PlanBlock[S_Rain] )
+MEASURE _Measures[Pln S Heat] = MAX ( Fact_PlanBlock[S_Heat] )
+MEASURE _Measures[Pln S UV] = MAX ( Fact_PlanBlock[S_UV] )
+MEASURE _Measures[Pln S Wind] = MAX ( Fact_PlanBlock[S_Wind] )
+MEASURE _Measures[Pln Feels Max] = MAX ( Fact_PlanBlock[AppTempMax_C] )
+MEASURE _Measures[Pln Rain Chance] = MAX ( Fact_PlanBlock[PrecipProbMax_pct] )
+MEASURE _Measures[Pln Next Rain Chance] = MAX ( Fact_PlanBlock[NextBlockPrecipProbMax_pct] )
+MEASURE _Measures[Pln Rain mm] = MAX ( Fact_PlanBlock[PrecipSum_mm] )
+MEASURE _Measures[Pln UV] = MAX ( Fact_PlanBlock[UVMax] )
+MEASURE _Measures[Pln Wind 10m] = MAX ( Fact_PlanBlock[Wind10mMax_kmh] )
+MEASURE _Measures[Pln Wind 2m] = MAX ( Fact_PlanBlock[Wind2mMax_kmh] )
+MEASURE _Measures[Pln Caution] =
+    VAR _Cap = MAX ( Fact_PlanBlock[CapReason] )
+    VAR _Txt = MAX ( Fact_PlanBlock[CautionText] )
+    RETURN
+        IF ( _Cap <> "" && _Txt <> "", _Cap & " · " & _Txt, IF ( _Cap <> "", _Cap, _Txt ) )
+// Spray (AG1-AG3): next 3 days, spray-eligible blocks only
+MEASURE _Measures[Pln Spray Cell] =
+    VAR _O = [Pln Day Offset]
+    VAR _E = SELECTEDVALUE ( Dim_Block[SprayEligible] )
+    RETURN IF ( [Pln In Plan] = 1 && _O >= 0 && _O <= 2 && _E = TRUE (), 1 )
+MEASURE _Measures[Pln Spray] = MAX ( Fact_PlanBlock[SprayWindow] )
+MEASURE _Measures[Pln Spray Reason] = MAX ( Fact_PlanBlock[SprayFailReason] )
+MEASURE _Measures[Pln Spray Count 3d] =
+    VAR _RD = [Report Date]
+    RETURN
+        CALCULATE (
+            SUM ( Fact_PlanBlock[SprayWindow] ) + 0,
+            Fact_PlanBlock[Date] >= _RD, Fact_PlanBlock[Date] <= _RD + 2,
+            REMOVEFILTERS ( Dim_Date ), REMOVEFILTERS ( Dim_Block )
+        )
+MEASURE _Measures[Pln Spray Slots 3d] =
+    VAR _RD = [Report Date]
+    RETURN
+        CALCULATE (
+            COUNTROWS ( Fact_PlanBlock ),
+            Fact_PlanBlock[Date] >= _RD, Fact_PlanBlock[Date] <= _RD + 2,
+            Dim_Block[SprayEligible] = TRUE (),
+            REMOVEFILTERS ( Dim_Date ), REMOVEFILTERS ( Dim_Block )
+        )
+// Field work (AG5) and maize (AG7): next 10 forecast days
+MEASURE _Measures[Pln Day Cell] =
+    VAR _O = [Pln Day Offset]
+    RETURN IF ( [Pln One Location] = 1 && _O >= 0 && _O <= 9, 1 )
+MEASURE _Measures[Pln FW OK] =
+    CALCULATE ( MAX ( Fact_Daily[FieldWorkOK] ), Fact_Daily[DataSource] = "Forecast" )
+MEASURE _Measures[Pln FW Reason] =
+    CALCULATE ( MAX ( Fact_Daily[FieldWorkReason] ), Fact_Daily[DataSource] = "Forecast" )
+MEASURE _Measures[Pln Day Rain mm] =
+    CALCULATE ( MAX ( Fact_Daily[Precip_mm] ), Fact_Daily[DataSource] = "Forecast" )
+MEASURE _Measures[Pln Prev Day Rain mm] =
+    CALCULATE ( MAX ( Fact_Daily[PrevDayPrecip_mm] ), Fact_Daily[DataSource] = "Forecast" )
+MEASURE _Measures[Pln Day Tmax] =
+    CALCULATE ( MAX ( Fact_Daily[Tmax_C] ), Fact_Daily[DataSource] = "Forecast" )
+MEASURE _Measures[Pln Maize Flag] =
+    CALCULATE ( MAX ( Fact_Daily[MaizeHeatFlag] ), Fact_Daily[DataSource] = "Forecast" )
+MEASURE _Measures[Pln FW Count 10d] =
+    VAR _RD = [Report Date]
+    RETURN
+        CALCULATE (
+            SUM ( Fact_Daily[FieldWorkOK] ) + 0,
+            Fact_Daily[DataSource] = "Forecast",
+            Fact_Daily[Date] >= _RD, Fact_Daily[Date] <= _RD + 9,
+            REMOVEFILTERS ( Dim_Date )
+        )
+MEASURE _Measures[Pln Maize Count 10d] =
+    VAR _RD = [Report Date]
+    RETURN
+        CALCULATE (
+            SUM ( Fact_Daily[MaizeHeatFlag] ) + 0,
+            Fact_Daily[DataSource] = "Forecast",
+            Fact_Daily[Date] >= _RD, Fact_Daily[Date] <= _RD + 9,
+            REMOVEFILTERS ( Dim_Date )
+        )
+MEASURE _Measures[Pln Days 10d] =
+    VAR _RD = [Report Date]
+    RETURN
+        CALCULATE (
+            COUNTROWS ( Fact_Daily ),
+            Fact_Daily[DataSource] = "Forecast",
+            Fact_Daily[Date] >= _RD, Fact_Daily[Date] <= _RD + 9,
+            REMOVEFILTERS ( Dim_Date )
+        )
+// Heat stress (AG6): forecast hours per Heat Index category, next 3 days
+MEASURE _Measures[Pln Heat Cell] =
+    VAR _O = [Pln Day Offset]
+    RETURN IF ( [Pln One Location] = 1 && _O >= 0 && _O <= 2, 1 )
+MEASURE _Measures[Pln Heat Hours] =
+    CALCULATE ( COUNTROWS ( Fact_Hourly ), Fact_Hourly[DataSource] = "Forecast" ) + 0
+MEASURE _Measures[Pln HI Max] =
+    CALCULATE ( MAX ( Fact_Hourly[HeatIndex_C] ), Fact_Hourly[DataSource] = "Forecast" )
+MEASURE _Measures[Pln Heat Hours EC 3d] =
+    VAR _RD = [Report Date]
+    RETURN
+        CALCULATE (
+            COUNTROWS ( Fact_Hourly ) + 0,
+            Fact_Hourly[DataSource] = "Forecast",
+            Fact_Hourly[Date] >= _RD, Fact_Hourly[Date] <= _RD + 2,
+            Fact_Hourly[HeatCategory] IN { "Extreme caution", "Danger", "Extreme danger" },
+            REMOVEFILTERS ( Dim_Date )
+        )
+// Headline cards: LABEL|VALUE|DETAIL
+MEASURE _Measures[Pln Card Spray] =
+    VAR _N = [Pln Spray Count 3d]
+    VAR _S = [Pln Spray Slots 3d]
+    RETURN
+        IF ( [Pln One Location] = 1,
+            "COWPEA SPRAY WINDOWS|" & _N & " of " & _S & " blocks|Next 3 days, 06–09, 09–12 and 15–18 only" )
+MEASURE _Measures[Pln Card FW] =
+    VAR _N = [Pln FW Count 10d]
+    VAR _D = [Pln Days 10d]
+    RETURN
+        IF ( [Pln One Location] = 1,
+            "FIELD-WORK DAYS|" & _N & " of " & _D & " suitable|Not suitable after ≥ 5 mm that day or ≥ 10 mm the day before" )
+MEASURE _Measures[Pln Card Heat] =
+    VAR _H = [Pln Heat Hours EC 3d]
+    RETURN
+        IF ( [Pln One Location] = 1,
+            "HEAT STRESS|" & _H & " h|Extreme caution or worse, next 3 days (NWS Heat Index)" )
+MEASURE _Measures[Pln Card Maize] =
+    VAR _N = [Pln Maize Count 10d]
+    VAR _D = [Pln Days 10d]
+    RETURN
+        IF ( [Pln One Location] = 1,
+            "MAIZE FLOWERING HEAT|" & _N & " of " & _D & " days|Daytime high ≥ 37.9 °C (seed-set risk at flowering)" )
+MEASURE _Measures[Pln Best Today] =
+    VAR _RD = [Report Date]
+    VAR _H = HOUR ( [Observed At] )
+    VAR _T =
+        CALCULATETABLE (
+            SUMMARIZE ( Fact_PlanBlock, Dim_Block[BlockKey], Dim_Block[BlockLabel], Dim_Block[BlockStartHour] ),
+            Fact_PlanBlock[Date] = _RD, REMOVEFILTERS ( Dim_Date ), REMOVEFILTERS ( Dim_Block )
+        )
+    VAR _Left = FILTER ( _T, Dim_Block[BlockStartHour] + 3 > _H )
+    VAR _S = ADDCOLUMNS ( _Left, "@s", CALCULATE ( MAX ( Fact_PlanBlock[OutdoorScore] ), Fact_PlanBlock[Date] = _RD, REMOVEFILTERS ( Dim_Date ) ) )
+    VAR _Top = TOPN ( 1, _S, [@s], DESC, Dim_Block[BlockKey], ASC )
+    VAR _L = MAXX ( _Top, Dim_Block[BlockLabel] )
+    VAR _V = MAXX ( _Top, [@s] )
+    RETURN IF ( [Pln One Location] = 1 && NOT ISBLANK ( _V ), "Best block left today: " & _L & " WAT, score " & _V )
+MEASURE _Measures[Pln Caption] =
+    "Forecast issued " & FORMAT ( [Observed At], "d mmm yyyy HH:nn" ) & " WAT. Conditions, not instructions. Follow the product label; label limits take precedence. Atmos heuristic, not agronomic advice."
+// Tooltip page lines (one tooltip page per card)
+MEASURE _Measures[Pln Tip Spray Verdict] =
+    VAR _B = SELECTEDVALUE ( Dim_Block[BlockLabel] )
+    VAR _D = SELECTEDVALUE ( Dim_Date[Date] )
+    VAR _V = [Pln Spray]
+    RETURN
+        IF ( NOT ISBLANK ( _V ),
+            "Spray window: " & IF ( _V = 1, "yes", "no" ) & ", " & _B & ", " & FORMAT ( _D, "ddd d mmm" ) )
+MEASURE _Measures[Pln Tip Spray Test] =
+    VAR _W = [Pln Wind 2m]
+    VAR _R = [Pln Rain mm]
+    VAR _C = [Pln Rain Chance]
+    VAR _N = [Pln Next Rain Chance]
+    VAR _E = SELECTEDVALUE ( Dim_Block[SprayEligible] )
+    VAR _ok = UNICHAR ( 10003 )
+    VAR _no = UNICHAR ( 10007 )
+    RETURN
+        IF ( NOT ISBLANK ( _W ),
+            "Wind at 2 m (est.) " & FORMAT ( _W, "0.0" ) & " km/h ≤ 6 " & IF ( _W <= 6, _ok, _no )
+            & " · Rain " & FORMAT ( _R, "0.0" ) & " mm, needs 0 " & IF ( _R = 0, _ok, _no )
+            & " · Rain chance " & _C & "% ≤ 30% " & IF ( _C <= 30, _ok, _no )
+            & " · Next block " & IF ( ISBLANK ( _N ), "n/a", _N & "% ≤ 30% " & IF ( _N <= 30, _ok, _no ) )
+            & " · Spray hours (06–09, 09–12, 15–18) " & IF ( _E = TRUE (), _ok, _no ) )
+MEASURE _Measures[Pln Tip FW Verdict] =
+    VAR _V = [Pln FW OK]
+    VAR _D = SELECTEDVALUE ( Dim_Date[Date] )
+    RETURN
+        IF ( NOT ISBLANK ( _V ),
+            "Field work: " & IF ( _V = 1, "suitable", "not suitable" ) & ", " & FORMAT ( _D, "ddd d mmm" ) )
+MEASURE _Measures[Pln Tip FW Test] =
+    VAR _T = [Pln Day Rain mm]
+    VAR _Y = [Pln Prev Day Rain mm]
+    VAR _ok = UNICHAR ( 10003 )
+    VAR _no = UNICHAR ( 10007 )
+    RETURN
+        IF ( NOT ISBLANK ( _T ),
+            "Rain that day " & FORMAT ( _T, "0.0" ) & " mm < 5 " & IF ( _T < 5, _ok, _no )
+            & " · Day before " & IF ( ISBLANK ( _Y ), "n/a", FORMAT ( _Y, "0.0" ) & " mm < 10 " & IF ( _Y < 10, _ok, _no ) ) )
+MEASURE _Measures[Pln Tip Heat Verdict] =
+    VAR _D = SELECTEDVALUE ( Dim_Date[Date] )
+    VAR _C = SELECTEDVALUE ( Fact_Hourly[HeatCategory] )
+    RETURN
+        IF ( NOT ISBLANK ( _D ),
+            "Heat stress, " & FORMAT ( _D, "ddd d mmm" ) & IF ( _C <> "", ": " & [Pln Heat Hours] & " h " & _C, "" ) )
+MEASURE _Measures[Pln Tip Heat Test] =
+    VAR _H = [Pln HI Max]
+    VAR _D = SELECTEDVALUE ( Dim_Date[Date] )
+    VAR _Hrs =
+        CALCULATETABLE (
+            SUMMARIZE ( Fact_Hourly, Fact_Hourly[HeatCategory] ),
+            Fact_Hourly[DataSource] = "Forecast", REMOVEFILTERS ( Fact_Hourly[HeatCategory] )
+        )
+    VAR _Txt =
+        CONCATENATEX (
+            _Hrs,
+            Fact_Hourly[HeatCategory] & " "
+                & CALCULATE ( COUNTROWS ( Fact_Hourly ), Fact_Hourly[DataSource] = "Forecast" ) & " h",
+            " · ",
+            SWITCH ( Fact_Hourly[HeatCategory], "Below caution", 1, "Caution", 2, "Extreme caution", 3, "Danger", 4, 5 ), ASC
+        )
+    RETURN
+        IF ( NOT ISBLANK ( _H ), "Heat Index max " & FORMAT ( _H, "0.0" ) & " °C · " & _Txt )
+MEASURE _Measures[Pln Tip Maize Verdict] =
+    VAR _V = [Pln Maize Flag]
+    VAR _D = SELECTEDVALUE ( Dim_Date[Date] )
+    RETURN
+        IF ( NOT ISBLANK ( _V ),
+            "Maize flowering heat: " & IF ( _V = 1, "risk flagged", "no flag" ) & ", " & FORMAT ( _D, "ddd d mmm" ) )
+MEASURE _Measures[Pln Tip Maize Test] =
+    VAR _T = [Pln Day Tmax]
+    VAR _ok = UNICHAR ( 10003 )
+    RETURN
+        IF ( NOT ISBLANK ( _T ),
+            "Daytime high " & FORMAT ( _T, "0.0" ) & " °C " & IF ( _T >= 37.9, "≥ 37.9 °C (flag)", "< 37.9 °C " & _ok ) )
+// Evidence lines read Dim_Rule as filtered on each tooltip page
+MEASURE _Measures[Pln Rule Status] =
+    CONCATENATEX ( VALUES ( Dim_Rule[Status] ), Dim_Rule[Status], " · " )
+MEASURE _Measures[Pln Rule Source] =
+    CONCATENATEX ( VALUES ( Dim_Rule[SourceShort] ), Dim_Rule[SourceShort], "; " )
+MEASURE _Measures[Pln Rule Limitation] =
+    VAR _First = TOPN ( 1, Dim_Rule, Dim_Rule[SortOrder], ASC )
+    RETURN MAXX ( _First, Dim_Rule[Limitation] )
+MEASURE _Measures[Pln Tip Caveat] =
+    "Follow the product label. Atmos heuristic, not agronomic advice."
+
+// ---------- tests ----------
+EVALUATE
+ADDCOLUMNS (
+    FILTER ( VALUES ( Dim_Location[LocationName] ), Dim_Location[LocationName] IN { "Akure South", "Lagos (central)", "Abuja" } ),
+    "Spray", [Pln Spray Count 3d], "Slots", [Pln Spray Slots 3d],
+    "FW", [Pln FW Count 10d], "Days", [Pln Days 10d],
+    "Maize", [Pln Maize Count 10d], "HeatEC", [Pln Heat Hours EC 3d],
+    "Best", [Pln Best Today]
+)
+EVALUATE
+SUMMARIZECOLUMNS ( Dim_Date[Date], Dim_Block[BlockLabel], TREATAS ( { "Akure South" }, Dim_Location[LocationName] ),
+    "Cell", [Pln Spray Cell], "Spray", [Pln Spray], "Verdict", [Pln Tip Spray Verdict], "Test", [Pln Tip Spray Test] )
+EVALUATE
+SUMMARIZECOLUMNS ( Dim_Date[Date], TREATAS ( { "Akure South" }, Dim_Location[LocationName] ),
+    "Cell", [Pln Day Cell], "FW", [Pln FW OK], "FWv", [Pln Tip FW Verdict], "FWt", [Pln Tip FW Test],
+    "Mz", [Pln Maize Flag], "Mzt", [Pln Tip Maize Test], "HeatT", [Pln Tip Heat Test] )
+EVALUATE
+SUMMARIZECOLUMNS ( Dim_Date[Date], Fact_Hourly[HeatCategory], TREATAS ( { "Akure South" }, Dim_Location[LocationName] ),
+    "Cell", [Pln Heat Cell], "Hrs", [Pln Heat Hours], "V", [Pln Tip Heat Verdict] )

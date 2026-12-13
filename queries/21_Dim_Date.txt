@@ -1,0 +1,18 @@
+// Archive start to the last forecast day (today + 9).  No web call.
+let
+    StartDate = pArchiveStart,
+    EndDate = Date.AddDays(pTodayWAT, 9),
+    Dates = List.Dates(StartDate, Duration.Days(EndDate - StartDate) + 1, #duration(1, 0, 0, 0)),
+    T0 = Table.FromList(Dates, Splitter.SplitByNothing(), type table [Date = date]),
+    T1 = Table.AddColumn(T0, "Year", each Date.Year([Date]), Int64.Type),
+    T2 = Table.AddColumn(T1, "MonthNo", each Date.Month([Date]), Int64.Type),
+    T3 = Table.AddColumn(T2, "Month", each Date.ToText([Date], "MMM", "en-GB"), type text),
+    T4 = Table.AddColumn(T3, "MonthYear", each Date.ToText([Date], "MMM yyyy", "en-GB"), type text),
+    T5 = Table.AddColumn(T4, "MonthYearKey", each Date.Year([Date]) * 100 + Date.Month([Date]), Int64.Type),
+    T6 = Table.AddColumn(T5, "WeekStart", each Date.StartOfWeek([Date], Day.Monday), type date),
+    T7 = Table.AddColumn(T6, "MonthDay", each Date.ToText([Date], "MM-dd"), type text),
+    T8 = Table.AddColumn(T7, "Weekday", each Date.ToText([Date], "ddd", "en-GB"), type text),
+    T9 = Table.AddColumn(T8, "WeekdayNo", each Date.DayOfWeek([Date], Day.Monday) + 1, Int64.Type),
+    T10 = Table.AddColumn(T9, "Season", each if List.Contains({4, 5, 6, 7, 8, 9, 10}, Date.Month([Date])) then "Rainy (Apr-Oct)" else "Dry (Nov-Mar)", type text)
+in
+    T10

@@ -1,0 +1,64 @@
+// One Open-Meteo request with per-minute-limit handling.  Open-Meteo answers HTTP 429
+// ("Minutely API request limit exceeded") when a request arrives after the minute's
+// allowance is used up; a single heavy request can use it up on its own.  On 429 this
+// waits 65 s (Function.InvokeAfter) and retries with IsRetry = true so Power Query does
+// not serve the cached 429 response, up to 5 attempts.
+// Returns a list with one record per location; fails loudly on any other HTTP error or
+// on a location count that does not match ref_Locations.
+(host as text, path as text, q as record) as list =>
+let
+    MaxAttempts = 5,
+    WaitSeconds = 65,
+    Fetch = (attempt as number) as record =>
+        let
+            Call = () =>
+                Web.Contents(
+                    host,
+                    [
+                        RelativePath = path,
+                        Query = q,
+                        Timeout = #duration(0, 0, 5, 0),
+                        ManualStatusHandling = {400, 429, 500, 502, 503},
+                        IsRetry = attempt > 0
+                    ]
+                ),
+            Raw = if attempt = 0 then Call() else Function.InvokeAfter(Call, #duration(0, 0, 0, WaitSeconds)),
+            Status = Value.Metadata(Raw)[Response.Status],
+            Body = Binary.Buffer(Raw)
+        in
+            [Attempt = attempt, Status = Status, Body = Body],
+    Attempts = List.Generate(
+        () => Fetch(0),
+        (r) => r <> null,
+        (r) => if r[Status] = 429 and r[Attempt] + 1 < MaxAttempts then Fetch(r[Attempt] + 1) else null
+    ),
+    Last = List.Last(Attempts),
+    // Request log: attempts and HTTP status of each attempt, plus the UTC time the log was
+    // built (close to the last attempt).  Observed facts only; no inference about the limiter.
+    Statuses = Text.Combine(List.Transform(Attempts, each Text.From([Status])), ","),
+    // Label identifies the call: endpoint, model (if any) and block (current / hourly / daily).
+    // logged_utc is when the log text was evaluated, which is approximate, not a server timestamp.
+    Label = path
+            & (if Record.HasFields(q, "models") then " models=" & Record.Field(q, "models") else "")
+            & " block=" & Text.Combine(List.Select({"current", "hourly", "daily"}, each Record.HasFields(q, _)), "+"),
+    LogText = Label & ": attempts=" & Text.From(List.Count(Attempts)) & "; statuses=" & Statuses
+              & "; logged_utc=" & DateTimeZone.ToText(DateTimeZone.UtcNow(), [Format = "yyyy-MM-dd'T'HH:mm:ss'Z'", Culture = "en-US"]),
+    Parsed = try Json.Document(Last[Body]) otherwise [reason = "non-JSON response"],
+    AsList = if Parsed is list then Parsed else {Parsed},
+    Checked =
+        if Last[Status] <> 200 then
+            error Error.Record(
+                "Open-Meteo HTTP " & Text.From(Last[Status]) & " after " & Text.From(List.Count(Attempts)) & " attempt(s)",
+                (try Record.Field(Parsed, "reason") otherwise "request failed") & " | statuses=" & Statuses,
+                [Host = host, Path = path, Call = Label, Statuses = Statuses]
+            )
+        else if List.Count(AsList) <> Table.RowCount(ref_Locations) then
+            error Error.Record(
+                "Open-Meteo location count",
+                "Expected " & Text.From(Table.RowCount(ref_Locations)) & " objects, got " & Text.From(List.Count(AsList)),
+                [Host = host, Path = path]
+            )
+        else
+            AsList meta [RequestLog = LogText]
+in
+    Checked

@@ -1,0 +1,40 @@
+// Archive hours up to each location's last non-null archive hour (the data-driven
+// cutoff), then Forecast hours strictly after it.  One row per location x hour.
+let
+    Arch = fnTidyHourly(stg_ArchiveHourly, "Archive"),
+    ArchValid = Table.SelectRows(Arch, each [Temp_C] <> null),
+    Cutoff = Table.Group(ArchValid, {"LocationKey"}, {{"ArchiveCutoff", each List.Max([DateTime]), type datetime}}),
+    Fc = fnTidyHourly(stg_ForecastHourly, "Forecast"),
+    FcJoined = Table.NestedJoin(Fc, {"LocationKey"}, Cutoff, {"LocationKey"}, "C", JoinKind.LeftOuter),
+    FcCut = Table.ExpandTableColumn(FcJoined, "C", {"ArchiveCutoff"}),
+    FcAfter = Table.SelectRows(FcCut, each [ArchiveCutoff] = null or [DateTime] > [ArchiveCutoff]),
+    FcClean = Table.RemoveColumns(FcAfter, {"ArchiveCutoff"}),
+    Combined = Table.Combine({ArchValid, FcClean}),
+    AddDate = Table.AddColumn(Combined, "Date", each Date.From([DateTime]), type date),
+    AddHour = Table.AddColumn(AddDate, "Hour", each Time.Hour([DateTime]), Int64.Type),
+    AddHI = Table.AddColumn(AddHour, "HeatIndex_C", each fnHeatIndexC([Temp_C], [RH_pct]), type number),
+    AddCat = Table.AddColumn(
+        AddHI, "HeatCategory",
+        each
+            let h = [HeatIndex_C] in
+            if h = null then null
+            else if h >= 51.7 then "Extreme danger"
+            else if h >= 39.4 then "Danger"
+            else if h >= 32.2 then "Extreme caution"
+            else if h >= 26.7 then "Caution"
+            else "Below caution",
+        type text
+    ),
+    // FAO-56 eq. 47: u2 = u10 x 4.87 / ln(67.8 x 10 - 5.42) = u10 x 0.748
+    AddWind2m = Table.AddColumn(AddCat, "Wind2m_kmh", each if [Wind10m_kmh] = null then null else [Wind10m_kmh] * 0.748, type number),
+    Bool = Table.TransformColumns(AddWind2m, {{"IsDay", each if _ = null then null else _ = 1, type logical}}),
+    Ordered = Table.SelectColumns(
+        Bool,
+        {"LocationKey", "Date", "Hour", "DateTime", "DataSource", "Temp_C", "ApparentTemp_C", "DewPoint_C", "RH_pct",
+         "HeatIndex_C", "HeatCategory", "Precip_mm", "PrecipProb_pct", "WeatherCode", "IsDay", "CloudCover_pct",
+         "PressureMSL_hPa", "Wind10m_kmh", "Wind2m_kmh", "Gust10m_kmh", "WindDir_deg", "Visibility_m", "UV"}
+    ),
+    RequestLog = Text.Combine(List.Transform({stg_ArchiveHourly, stg_ForecastHourly}, each Value.Metadata(_)[RequestLog]? ?? "no log"), " | "),
+    WithLog = Table.AddColumn(Ordered, "_RequestLog", each RequestLog, type text)
+in
+    WithLog
