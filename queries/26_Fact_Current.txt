@@ -1,0 +1,31 @@
+// One row per location: the latest 15-minute values from the forecast API.
+let
+    Source = fnCurrentToTable(stg_ForecastCurrent),
+    Renamed = Table.RenameColumns(
+        Source,
+        {
+            {"time", "ObservedAt"}, {"temperature_2m", "Temp_C"}, {"relative_humidity_2m", "RH_pct"},
+            {"apparent_temperature", "ApparentTemp_C"}, {"is_day", "IsDay"}, {"precipitation", "Precip_mm"},
+            {"weather_code", "WeatherCode"}, {"cloud_cover", "CloudCover_pct"}, {"pressure_msl", "PressureMSL_hPa"},
+            {"wind_speed_10m", "Wind10m_kmh"}, {"wind_direction_10m", "WindDir_deg"}, {"wind_gusts_10m", "Gust10m_kmh"}
+        }
+    ),
+    Kept = Table.SelectColumns(
+        Renamed,
+        {"LocationKey", "ObservedAt", "Temp_C", "ApparentTemp_C", "RH_pct", "IsDay", "Precip_mm", "WeatherCode",
+         "CloudCover_pct", "PressureMSL_hPa", "Wind10m_kmh", "WindDir_deg", "Gust10m_kmh"}
+    ),
+    Typed = Table.TransformColumnTypes(
+        Kept,
+        {
+            {"LocationKey", Int64.Type}, {"ObservedAt", type datetime}, {"Temp_C", type number},
+            {"ApparentTemp_C", type number}, {"RH_pct", Int64.Type}, {"IsDay", Int64.Type}, {"Precip_mm", type number},
+            {"WeatherCode", Int64.Type}, {"CloudCover_pct", Int64.Type}, {"PressureMSL_hPa", type number},
+            {"Wind10m_kmh", type number}, {"WindDir_deg", Int64.Type}, {"Gust10m_kmh", type number}
+        },
+        "en-US"
+    ),
+    Bool = Table.TransformColumns(Typed, {{"IsDay", each if _ = null then null else _ = 1, type logical}}),
+    WithLog = Table.AddColumn(Bool, "_RequestLog", each Value.Metadata(stg_ForecastCurrent)[RequestLog]? ?? "no log", type text)
+in
+    WithLog

@@ -1,0 +1,11 @@
+// The "current" block holds scalars, one record per location.
+(objects as list) as table =>
+let
+    Keys = List.Sort(ref_Locations[LocationKey]),
+    Rows = List.Transform(
+        List.Positions(objects),
+        (i) => Record.AddField(Record.Field(objects{i}, "current"), "LocationKey", Keys{i})
+    ),
+    Table = Table.FromRecords(Rows)
+in
+    Table

@@ -1,0 +1,17 @@
+let
+    Hours = List.Numbers(0, 24),
+    T0 = Table.FromList(Hours, Splitter.SplitByNothing(), type table [Hour = Int64.Type]),
+    T1 = Table.AddColumn(T0, "HourLabel", each
+            if [Hour] = 0 then "12 AM" else if [Hour] < 12 then Text.From([Hour]) & " AM"
+            else if [Hour] = 12 then "12 PM" else Text.From([Hour] - 12) & " PM", type text),
+    T2 = Table.AddColumn(T1, "DayPart", each
+            if [Hour] < 6 then "Night" else if [Hour] < 12 then "Morning"
+            else if [Hour] < 18 then "Afternoon" else "Evening", type text),
+    T3 = Table.AddColumn(T2, "BlockKey", each Number.IntegerDivide([Hour], 3), Int64.Type)
+in
+    T3
+
+
+// =====================================================================================
+// Shaping helpers
+// =====================================================================================

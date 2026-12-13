@@ -1,0 +1,116 @@
+// Atmos — Compare page. All comparisons: ERA5 rainfall / ERA5-Land temperature vs the 1991-2020 normal
+// (Clim* vs Norm*, ClimStatus = "Available" rows only). Months shown only when every day is Available for all 20 locations.
+// Rain day = ClimPrecip_mm >= 1 mm, matching NormWet1Freq (the plan's default Rain Threshold of 1 mm).
+
+// ---- New table (Modeling > New table) ----
+// Compare Metric = DATATABLE ( "Compare Metric", STRING, "CompareMetricOrder", INTEGER,
+//     { { "Rainfall", 1 }, { "Rain days", 2 }, { "Day temperature", 3 }, { "Night temperature", 4 } } )
+
+DEFINE
+MEASURE _Measures[Cmp Selected Metric] =
+    SELECTEDVALUE ( 'Compare Metric'[Compare Metric], "Rainfall" )
+
+MEASURE _Measures[Cmp Month Complete] =
+    VAR _Last = MAX ( Dim_Date[Date] )
+    VAR _DIM = DAY ( EOMONTH ( _Last, 0 ) )
+    VAR _DatesInModel = COUNTROWS ( VALUES ( Dim_Date[Date] ) )
+    VAR _Have =
+        CALCULATE ( COUNTROWS ( Fact_Daily ), Fact_Daily[ClimStatus] = "Available", REMOVEFILTERS ( Dim_Location ) )
+    VAR _Need = _DIM * COUNTROWS ( ALL ( Dim_Location ) )
+    RETURN IF ( HASONEVALUE ( Dim_Date[MonthYearKey] ) && _DatesInModel = _DIM && _Have = _Need, 1, 0 )
+
+MEASURE _Measures[Cmp Obs] =
+    VAR _M = [Cmp Selected Metric]
+    VAR _A = CALCULATETABLE ( Fact_Daily, Fact_Daily[ClimStatus] = "Available" )
+    RETURN
+        IF ( [Selected Location Count] = 1 && COUNTROWS ( _A ) > 0,
+            SWITCH ( _M,
+                "Rainfall", SUMX ( _A, Fact_Daily[ClimPrecip_mm] ),
+                "Rain days", COUNTROWS ( FILTER ( _A, Fact_Daily[ClimPrecip_mm] >= 1 ) ) + 0,
+                "Day temperature", AVERAGEX ( _A, Fact_Daily[ClimTmax_C] ),
+                "Night temperature", AVERAGEX ( _A, Fact_Daily[ClimTmin_C] ) ) )
+
+MEASURE _Measures[Cmp Normal] =
+    VAR _M = [Cmp Selected Metric]
+    VAR _A = CALCULATETABLE ( Fact_Daily, Fact_Daily[ClimStatus] = "Available" )
+    RETURN
+        IF ( [Selected Location Count] = 1 && COUNTROWS ( _A ) > 0,
+            SWITCH ( _M,
+                "Rainfall", SUMX ( _A, Fact_Daily[NormPrecipMean] ),
+                "Rain days", SUMX ( _A, Fact_Daily[NormWet1Freq] ),
+                "Day temperature", AVERAGEX ( _A, Fact_Daily[NormTmaxMean] ),
+                "Night temperature", AVERAGEX ( _A, Fact_Daily[NormTminMean] ) ) )
+
+MEASURE _Measures[Cmp Obs Lagos] =
+    CALCULATE ( [Cmp Obs], REMOVEFILTERS ( Dim_Location ), Dim_Location[LocationKey] = 19 )
+MEASURE _Measures[Cmp Normal Lagos] =
+    CALCULATE ( [Cmp Normal], REMOVEFILTERS ( Dim_Location ), Dim_Location[LocationKey] = 19 )
+MEASURE _Measures[Cmp Obs Abuja] =
+    CALCULATE ( [Cmp Obs], REMOVEFILTERS ( Dim_Location ), Dim_Location[LocationKey] = 20 )
+MEASURE _Measures[Cmp Normal Abuja] =
+    CALCULATE ( [Cmp Normal], REMOVEFILTERS ( Dim_Location ), Dim_Location[LocationKey] = 20 )
+
+MEASURE _Measures[Cmp Card] =
+    VAR _M = [Cmp Selected Metric]
+    VAR _Name = SELECTEDVALUE ( Dim_Location[LocationName] )
+    VAR _Mo =
+        CALCULATETABLE (
+            FILTER ( VALUES ( Dim_Date[MonthYearKey] ), [Cmp Month Complete] = 1 ),
+            REMOVEFILTERS ( Dim_Date ) )
+    VAR _N = COUNTROWS ( _Mo )
+    VAR _O = CALCULATE ( [Cmp Obs], REMOVEFILTERS ( Dim_Date ), TREATAS ( _Mo, Dim_Date[MonthYearKey] ) )
+    VAR _R = CALCULATE ( [Cmp Normal], REMOVEFILTERS ( Dim_Date ), TREATAS ( _Mo, Dim_Date[MonthYearKey] ) )
+    VAR _Above =
+        COUNTROWS (
+            FILTER ( _Mo,
+                VAR _k = Dim_Date[MonthYearKey]
+                RETURN
+                    CALCULATE ( [Cmp Obs], REMOVEFILTERS ( Dim_Date ), Dim_Date[MonthYearKey] = _k )
+                        > CALCULATE ( [Cmp Normal], REMOVEFILTERS ( Dim_Date ), Dim_Date[MonthYearKey] = _k ) ) ) + 0
+    VAR _D = _O - _R
+    VAR _Sign = IF ( _D >= 0, "+", "" )
+    VAR _Label =
+        SWITCH ( _M,
+            "Rainfall", "RAIN TOTAL",
+            "Rain days", "RAIN DAYS (≥1 MM)",
+            "Day temperature", "AVERAGE HIGH VS NORMAL",
+            "Night temperature", "AVERAGE LOW VS NORMAL" )
+    VAR _Value =
+        SWITCH ( _M,
+            "Rainfall", FORMAT ( _O, "#,0" ) & " mm",
+            "Rain days", FORMAT ( _O, "0" ) & " days",
+            _Sign & FORMAT ( _D, "0.0" ) & "°C" )
+    VAR _Detail =
+        SWITCH ( _M,
+            "Rainfall", FORMAT ( DIVIDE ( _O, _R ), "0%" ) & " of normal (" & FORMAT ( _R, "#,0" ) & " mm) · above normal in " & _Above & " of " & _N & " months",
+            "Rain days", "Normal " & FORMAT ( _R, "0" ) & " · above normal in " & _Above & " of " & _N & " months",
+            "Day temperature", "Average high " & FORMAT ( _O, "0.0" ) & "°C · above normal in " & _Above & " of " & _N & " months",
+            "Night temperature", "Average low " & FORMAT ( _O, "0.0" ) & "°C · above normal in " & _Above & " of " & _N & " months" )
+    RETURN IF ( NOT ISBLANK ( _Name ) && _N > 0 && NOT ISBLANK ( _O ), _Name & "|" & _Label & "|" & _Value & "|" & _Detail )
+
+MEASURE _Measures[Cmp Card Lagos] =
+    CALCULATE ( [Cmp Card], REMOVEFILTERS ( Dim_Location ), Dim_Location[LocationKey] = 19 )
+MEASURE _Measures[Cmp Card Abuja] =
+    CALCULATE ( [Cmp Card], REMOVEFILTERS ( Dim_Location ), Dim_Location[LocationKey] = 20 )
+
+MEASURE _Measures[Cmp Caption] =
+    VAR _M = [Cmp Selected Metric]
+    VAR _Mo =
+        CALCULATETABLE (
+            FILTER ( VALUES ( Dim_Date[MonthYearKey] ), [Cmp Month Complete] = 1 ),
+            REMOVEFILTERS ( Dim_Date ) )
+    VAR _First = CALCULATE ( MIN ( Dim_Date[Date] ), REMOVEFILTERS ( Dim_Date ), TREATAS ( _Mo, Dim_Date[MonthYearKey] ) )
+    VAR _Last = CALCULATE ( MAX ( Dim_Date[Date] ), REMOVEFILTERS ( Dim_Date ), TREATAS ( _Mo, Dim_Date[MonthYearKey] ) )
+    VAR _Src = IF ( _M IN { "Rainfall", "Rain days" }, "ERA5 rainfall", "ERA5-Land temperature" )
+    VAR _Grp = SELECTEDVALUE ( Dim_Location[PrecipCellGroup] )
+    VAR _Key = SELECTEDVALUE ( Dim_Location[LocationKey] )
+    VAR _Partner =
+        CONCATENATEX (
+            CALCULATETABLE ( VALUES ( Dim_Location[LocationName] ),
+                REMOVEFILTERS ( Dim_Location ), Dim_Location[PrecipCellGroup] = _Grp, Dim_Location[LocationKey] <> _Key ),
+            Dim_Location[LocationName], ", " )
+    VAR _Shared =
+        IF ( _M IN { "Rainfall", "Rain days" } && NOT ISBLANK ( _Partner ),
+            " · shares an ERA5 rainfall cell with " & _Partner )
+    RETURN
+        _Src & " vs 1991–2020 normal · complete months " & FORMAT ( _First, "mmm yyyy" ) & " – " & FORMAT ( _Last, "mmm yyyy" ) & _Shared

@@ -1,0 +1,154 @@
+// ============ STEP A: the Metric table (Modeling > New table) ============
+Metric =
+DATATABLE (
+    "Metric", STRING,
+    "MetricOrder", INTEGER,
+    { { "Temperature", 1 }, { "Rain", 2 }, { "Wind", 3 }, { "UV", 4 }, { "Humidity", 5 } }
+)
+
+// ============ STEP B: chart measures (Display folder: Hourly Page) ============
+Selected Metric =
+SELECTEDVALUE ( Metric[Metric], "Temperature" )
+
+In Hourly Window =
+VAR _O = [Hour Offset]
+RETURN IF ( NOT ISBLANK ( _O ) && _O >= -24 && _O <= 47, 1, 0 )
+
+Hour Of Day =
+VAR _T = SELECTEDVALUE ( Fact_Hourly[DateTime] )
+RETURN IF ( NOT ISBLANK ( _T ), HOUR ( _T ) )
+
+Hour Day =
+VAR _T = SELECTEDVALUE ( Fact_Hourly[DateTime] )
+RETURN IF ( NOT ISBLANK ( _T ), FORMAT ( _T, "ddd" ) )
+
+Hour Feels Like =
+IF ( [Selected Location Count] = 1 && HASONEVALUE ( Fact_Hourly[DateTime] ), MAX ( Fact_Hourly[ApparentTemp_C] ) )
+
+Hour Precip =
+IF ( [Selected Location Count] = 1 && HASONEVALUE ( Fact_Hourly[DateTime] ), MAX ( Fact_Hourly[Precip_mm] ) )
+
+Hour Wind =
+IF ( [Selected Location Count] = 1 && HASONEVALUE ( Fact_Hourly[DateTime] ), MAX ( Fact_Hourly[Wind10m_kmh] ) )
+
+Hour Gust =
+IF ( [Selected Location Count] = 1 && HASONEVALUE ( Fact_Hourly[DateTime] ), MAX ( Fact_Hourly[Gust10m_kmh] ) )
+
+Hour UV =
+IF ( [Selected Location Count] = 1 && HASONEVALUE ( Fact_Hourly[DateTime] ), MAX ( Fact_Hourly[UV] ) )
+
+Hour Humidity =
+IF ( [Selected Location Count] = 1 && HASONEVALUE ( Fact_Hourly[DateTime] ), MAX ( Fact_Hourly[RH_pct] ) )
+
+Hour Dew Point =
+IF ( [Selected Location Count] = 1 && HASONEVALUE ( Fact_Hourly[DateTime] ), MAX ( Fact_Hourly[DewPoint_C] ) )
+
+Hour Source =
+IF ( [Selected Location Count] = 1 && HASONEVALUE ( Fact_Hourly[DateTime] ), MAX ( Fact_Hourly[DataSource] ) )
+
+// ============ STEP C: summary cards (each returns LABEL|VALUE|DETAIL) ============
+Hourly Card 1 =
+VAR _M = [Selected Metric]
+VAR _H = [Now Hour]
+VAR _E = 1 / 2880
+VAR _W =
+    CALCULATETABLE (
+        Fact_Hourly, REMOVEFILTERS ( Dim_Date ), REMOVEFILTERS ( Dim_Hour ),
+        Fact_Hourly[DateTime] >= _H - _E, Fact_Hourly[DateTime] < _H + 2 - _E )
+VAR _TopT = TOPN ( 1, _W, Fact_Hourly[Temp_C], DESC, Fact_Hourly[DateTime], ASC )
+VAR _TopG = TOPN ( 1, _W, Fact_Hourly[Gust10m_kmh], DESC, Fact_Hourly[DateTime], ASC )
+VAR _TopU = TOPN ( 1, _W, Fact_Hourly[UV], DESC, Fact_Hourly[DateTime], ASC )
+VAR _TopH = TOPN ( 1, _W, Fact_Hourly[RH_pct], DESC, Fact_Hourly[DateTime], ASC )
+VAR _T =
+    SWITCH ( _M,
+        "Temperature", MAXX ( _TopT, Fact_Hourly[DateTime] ),
+        "Wind", MAXX ( _TopG, Fact_Hourly[DateTime] ),
+        "UV", MAXX ( _TopU, Fact_Hourly[DateTime] ),
+        MAXX ( _TopH, Fact_Hourly[DateTime] ) )
+VAR _When = IF ( INT ( _T ) = INT ( _H ), "Today", FORMAT ( _T, "ddd" ) ) & " " & FORMAT ( _T, "h AM/PM" )
+VAR _Rain = SUMX ( _W, Fact_Hourly[Precip_mm] )
+VAR _Wet = COUNTROWS ( FILTER ( _W, Fact_Hourly[Precip_mm] >= 0.1 ) ) + 0
+VAR _UV = ROUND ( MAXX ( _TopU, Fact_Hourly[UV] ), 0 )
+VAR _Band = SWITCH ( TRUE (), _UV <= 2, "Low", _UV <= 5, "Moderate", _UV <= 7, "High", _UV <= 10, "Very high", "Extreme" )
+RETURN
+    IF ( [Selected Location Count] = 1 && NOT ISEMPTY ( _W ),
+        SWITCH ( _M,
+            "Temperature", "HOTTEST|" & FORMAT ( ROUND ( MAXX ( _TopT, Fact_Hourly[Temp_C] ), 0 ), "0" ) & "°|" & _When,
+            "Rain", "RAIN, NEXT 48 H|" & FORMAT ( _Rain, "0.0" ) & " mm|"
+                & IF ( _Wet = 0, "No rain expected", _Wet & " hours with rain" ),
+            "Wind", "STRONGEST GUST|" & FORMAT ( ROUND ( MAXX ( _TopG, Fact_Hourly[Gust10m_kmh] ), 0 ), "0" ) & " km/h|" & _When,
+            "UV", "PEAK UV|" & _UV & "|" & _Band & " · " & _When,
+            "PEAK HUMIDITY|" & FORMAT ( MAXX ( _TopH, Fact_Hourly[RH_pct] ), "0" ) & "%|" & _When ) )
+
+Hourly Card 2 =
+VAR _M = [Selected Metric]
+VAR _H = [Now Hour]
+VAR _E = 1 / 2880
+VAR _W =
+    CALCULATETABLE (
+        Fact_Hourly, REMOVEFILTERS ( Dim_Date ), REMOVEFILTERS ( Dim_Hour ),
+        Fact_Hourly[DateTime] >= _H - _E, Fact_Hourly[DateTime] < _H + 2 - _E )
+VAR _TopT = TOPN ( 1, _W, Fact_Hourly[Temp_C], ASC, Fact_Hourly[DateTime], ASC )
+VAR _TopR = TOPN ( 1, _W, Fact_Hourly[Precip_mm], DESC, Fact_Hourly[DateTime], ASC )
+VAR _TopH = TOPN ( 1, _W, Fact_Hourly[RH_pct], ASC, Fact_Hourly[DateTime], ASC )
+VAR _T =
+    SWITCH ( _M,
+        "Temperature", MAXX ( _TopT, Fact_Hourly[DateTime] ),
+        "Rain", MAXX ( _TopR, Fact_Hourly[DateTime] ),
+        MAXX ( _TopH, Fact_Hourly[DateTime] ) )
+VAR _When = IF ( INT ( _T ) = INT ( _H ), "Today", FORMAT ( _T, "ddd" ) ) & " " & FORMAT ( _T, "h AM/PM" )
+VAR _MaxRain = MAXX ( _TopR, Fact_Hourly[Precip_mm] )
+VAR _UV8 = COUNTROWS ( FILTER ( _W, ROUND ( Fact_Hourly[UV], 0 ) >= 8 ) ) + 0
+RETURN
+    IF ( [Selected Location Count] = 1 && NOT ISEMPTY ( _W ),
+        SWITCH ( _M,
+            "Temperature", "COOLEST|" & FORMAT ( ROUND ( MAXX ( _TopT, Fact_Hourly[Temp_C] ), 0 ), "0" ) & "°|" & _When,
+            "Rain", "WETTEST HOUR|"
+                & IF ( _MaxRain > 0, FORMAT ( _MaxRain, "0.0" ) & " mm|" & _When, "None|No rain expected" ),
+            "Wind", "AVERAGE WIND|" & FORMAT ( ROUND ( AVERAGEX ( _W, Fact_Hourly[Wind10m_kmh] ), 0 ), "0" ) & " km/h|Next 48 hours",
+            "UV", "HOURS AT UV 8+|" & _UV8 & " h|Very high or above (WHO)",
+            "LOWEST HUMIDITY|" & FORMAT ( MAXX ( _TopH, Fact_Hourly[RH_pct] ), "0" ) & "%|" & _When ) )
+
+Hourly Card 3 =
+VAR _M = [Selected Metric]
+VAR _H = [Now Hour]
+VAR _E = 1 / 2880
+VAR _W =
+    CALCULATETABLE (
+        Fact_Hourly, REMOVEFILTERS ( Dim_Date ), REMOVEFILTERS ( Dim_Hour ),
+        Fact_Hourly[DateTime] >= _H - _E, Fact_Hourly[DateTime] < _H + 2 - _E )
+VAR _Fmt = "h AM/PM"
+// Temperature: biggest feels-like gap
+VAR _Gap = TOPN ( 1, ADDCOLUMNS ( _W, "@g", Fact_Hourly[ApparentTemp_C] - Fact_Hourly[Temp_C] ), [@g], DESC, Fact_Hourly[DateTime], ASC )
+VAR _GT = MAXX ( _Gap, Fact_Hourly[DateTime] )
+// Rain: first hour at 50% or more (display cut-off, as P4-14)
+VAR _R50 = MINX ( FILTER ( _W, Fact_Hourly[PrecipProb_pct] >= 50 ), Fact_Hourly[DateTime] )
+// Wind: most common 16-point direction (ties go to the lower sector)
+VAR _S = SELECTCOLUMNS ( _W, "Sec", MOD ( ROUND ( Fact_Hourly[WindDir_deg] / 22.5, 0 ), 16 ) )
+VAR _G = GROUPBY ( _S, [Sec], "N", COUNTX ( CURRENTGROUP (), [Sec] ) )
+VAR _Si = MAXX ( TOPN ( 1, _G, [N], DESC, [Sec], ASC ), [Sec] )
+VAR _Dir = SWITCH ( _Si, 0, "N", 1, "NNE", 2, "NE", 3, "ENE", 4, "E", 5, "ESE", 6, "SE", 7, "SSE",
+    8, "S", 9, "SSW", 10, "SW", 11, "WSW", 12, "W", 13, "WNW", 14, "NW", 15, "NNW" )
+// UV: first run of hours at UV 3+ (WHO Moderate or higher)
+VAR _USt = MINX ( FILTER ( _W, ROUND ( Fact_Hourly[UV], 0 ) >= 3 ), Fact_Hourly[DateTime] )
+VAR _UOff = MINX ( FILTER ( _W, Fact_Hourly[DateTime] > _USt && ROUND ( Fact_Hourly[UV], 0 ) < 3 ), Fact_Hourly[DateTime] )
+VAR _UEn = IF ( ISBLANK ( _UOff ), MAXX ( _W, Fact_Hourly[DateTime] ), _UOff - 1 / 24 )
+// Humidity: highest dew point
+VAR _Dew = TOPN ( 1, _W, Fact_Hourly[DewPoint_C], DESC, Fact_Hourly[DateTime], ASC )
+VAR _DT = MAXX ( _Dew, Fact_Hourly[DateTime] )
+VAR _Day = ( IF ( INT ( _GT ) = INT ( _H ), "Today", FORMAT ( _GT, "ddd" ) ) )
+RETURN
+    IF ( [Selected Location Count] = 1 && NOT ISEMPTY ( _W ),
+        SWITCH ( _M,
+            "Temperature", "FEELS-LIKE GAP|" & FORMAT ( ROUND ( MAXX ( _Gap, [@g] ), 0 ), "+0;-0;0" ) & "°|"
+                & _Day & " " & FORMAT ( _GT, _Fmt ),
+            "Rain", "CHANCE 50% OR MORE|"
+                & IF ( ISBLANK ( _R50 ), "None|In the next 48 hours",
+                    IF ( INT ( _R50 ) = INT ( _H ), "Today", FORMAT ( _R50, "ddd" ) ) & " " & FORMAT ( _R50, _Fmt ) & "|First hour at 50% or more" ),
+            "Wind", "PREVAILING DIRECTION|" & _Dir & "|Most common in the next 48 hours",
+            "UV", "UV 3+ WINDOW|"
+                & IF ( ISBLANK ( _USt ), "None|UV stays below 3",
+                    FORMAT ( _USt, _Fmt ) & " – " & FORMAT ( _UEn, _Fmt ) & "|"
+                    & IF ( INT ( _USt ) = INT ( _H ), "Today", FORMAT ( _USt, "ddd" ) ) & " · Moderate or higher (WHO)" ),
+            "HIGHEST DEW POINT|" & FORMAT ( ROUND ( MAXX ( _Dew, Fact_Hourly[DewPoint_C] ), 0 ), "0" ) & "°|"
+                & IF ( INT ( _DT ) = INT ( _H ), "Today", FORMAT ( _DT, "ddd" ) ) & " " & FORMAT ( _DT, _Fmt ) ) )

@@ -1,0 +1,79 @@
+// ===== 10-Day page measures (Display folder: 10-Day Page) =====
+Day Normal High =
+IF ( [Selected Location Count] = 1 && HASONEVALUE ( Dim_Date[Date] ), MAX ( Fact_Daily[NormTmaxMean] ) )
+
+Day Normal Low =
+IF ( [Selected Location Count] = 1 && HASONEVALUE ( Dim_Date[Date] ), MAX ( Fact_Daily[NormTminMean] ) )
+
+Day Rain =
+IF ( [Selected Location Count] = 1 && HASONEVALUE ( Dim_Date[Date] ), MAX ( Fact_Daily[Precip_mm] ) )
+
+Day Normal Rain =
+IF ( [Selected Location Count] = 1 && HASONEVALUE ( Dim_Date[Date] ), MAX ( Fact_Daily[NormPrecipMean] ) )
+
+Day High vs Normal =
+VAR _H = [Day High]
+VAR _N = [Day Normal High]
+RETURN IF ( NOT ISBLANK ( _H ) && NOT ISBLANK ( _N ), _H - _N )
+
+Day Low vs Normal =
+VAR _L = [Day Low]
+VAR _N = [Day Normal Low]
+RETURN IF ( NOT ISBLANK ( _L ) && NOT ISBLANK ( _N ), _L - _N )
+
+Day UV Max =
+IF ( [Selected Location Count] = 1 && HASONEVALUE ( Dim_Date[Date] ), MAX ( Fact_Daily[UVMax] ) )
+
+Day Gust Max =
+IF ( [Selected Location Count] = 1 && HASONEVALUE ( Dim_Date[Date] ), MAX ( Fact_Daily[GustMax_kmh] ) )
+
+Day Sun Times =
+VAR _R = IF ( [Selected Location Count] = 1 && HASONEVALUE ( Dim_Date[Date] ), MAX ( Fact_Daily[Sunrise] ) )
+VAR _S = IF ( [Selected Location Count] = 1 && HASONEVALUE ( Dim_Date[Date] ), MAX ( Fact_Daily[Sunset] ) )
+RETURN IF ( NOT ISBLANK ( _R ), FORMAT ( _R, "h:mm AM/PM" ) & " – " & FORMAT ( _S, "h:mm AM/PM" ) )
+
+Day Full Label =
+VAR _D = SELECTEDVALUE ( Dim_Date[Date] )
+RETURN IF ( NOT ISBLANK ( _D ), FORMAT ( _D, "ddd d mmm" ) )
+
+// ===== Cards: LABEL|VALUE|DETAIL, window = Report Date .. +9 =====
+TenDay Card 1 =
+VAR _D = [Report Date]
+VAR _W =
+    CALCULATETABLE ( Fact_Daily, REMOVEFILTERS ( Dim_Date ), Fact_Daily[Date] >= _D, Fact_Daily[Date] <= _D + 9 )
+VAR _Top =
+    TOPN ( 1, ADDCOLUMNS ( _W, "@d", Fact_Daily[Tmax_C] - Fact_Daily[NormTmaxMean] ), [@d], DESC, Fact_Daily[Date], ASC )
+VAR _Dt = MAXX ( _Top, Fact_Daily[Date] )
+VAR _Dep = MAXX ( _Top, [@d] )
+VAR _Hi = MAXX ( _Top, Fact_Daily[Tmax_C] )
+RETURN
+    IF ( [Selected Location Count] = 1 && NOT ISEMPTY ( _W ),
+        "WARMEST VS NORMAL|" & FORMAT ( ROUND ( _Hi, 0 ), "0" ) & "°|"
+            & IF ( _Dt = _D, "Today", FORMAT ( _Dt, "ddd d mmm" ) ) & " · "
+            & FORMAT ( _Dep, "+0.0;-0.0;0.0" ) & "° vs normal high" )
+
+TenDay Card 2 =
+VAR _D = [Report Date]
+VAR _W =
+    CALCULATETABLE ( Fact_Daily, REMOVEFILTERS ( Dim_Date ), Fact_Daily[Date] >= _D, Fact_Daily[Date] <= _D + 9 )
+VAR _Top = TOPN ( 1, _W, Fact_Daily[Precip_mm], DESC, Fact_Daily[Date], ASC )
+VAR _Dt = MAXX ( _Top, Fact_Daily[Date] )
+VAR _Mm = MAXX ( _Top, Fact_Daily[Precip_mm] )
+VAR _P = MAXX ( _Top, Fact_Daily[PrecipProbMax_pct] )
+RETURN
+    IF ( [Selected Location Count] = 1 && NOT ISEMPTY ( _W ),
+        "WETTEST DAY|"
+            & IF ( _Mm > 0,
+                FORMAT ( _Mm, "0.0" ) & " mm|" & IF ( _Dt = _D, "Today", FORMAT ( _Dt, "ddd d mmm" ) )
+                    & " · " & FORMAT ( _P, "0" ) & "% chance",
+                "None|No rain expected" ) )
+
+TenDay Card 3 =
+VAR _D = [Report Date]
+VAR _W =
+    CALCULATETABLE ( Fact_Daily, REMOVEFILTERS ( Dim_Date ), Fact_Daily[Date] >= _D, Fact_Daily[Date] <= _D + 9 )
+VAR _Tot = SUMX ( _W, Fact_Daily[Precip_mm] )
+VAR _N = SUMX ( _W, Fact_Daily[NormPrecipMean] )
+RETURN
+    IF ( [Selected Location Count] = 1 && NOT ISEMPTY ( _W ),
+        "10-DAY RAIN|" & FORMAT ( _Tot, "0.0" ) & " mm|Normal " & FORMAT ( _N, "0.0" ) & " mm (1991–2020)" )

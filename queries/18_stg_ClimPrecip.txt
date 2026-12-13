@@ -1,0 +1,18 @@
+// ERA5 daily precipitation for rainfall-vs-normal and very-wet-day scoring.
+// Referenced by: Fact_Daily.
+let
+    Query = [
+        latitude = fnCoordList("Latitude"),
+        longitude = fnCoordList("Longitude"),
+        start_date = Date.ToText(pArchiveStart, "yyyy-MM-dd"),
+        end_date = Date.ToText(pArchiveEnd, "yyyy-MM-dd"),
+        daily = "precipitation_sum",
+        timezone = "Africa/Lagos",
+        models = "era5"
+    ],
+    Source = fnOpenMeteo("https://archive-api.open-meteo.com", "v1/archive", Query),
+    Long = fnBlockToTable(Source, "daily"),
+    Renamed = Table.RenameColumns(Long, {{"time", "Date"}, {"precipitation_sum", "ClimPrecip_mm"}}),
+    Typed = Table.TransformColumnTypes(Renamed, {{"Date", type date}, {"ClimPrecip_mm", type number}}, "en-US")
+in
+    Typed meta [RequestLog = Value.Metadata(Source)[RequestLog]]

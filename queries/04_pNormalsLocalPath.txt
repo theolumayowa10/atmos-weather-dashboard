@@ -1,0 +1,2 @@
+// Development source for the frozen normals CSV (placed on this PC on 6 Nov 2026).
+"C:\path\to\atmos_normals_1991_2020.csv" meta [IsParameterQuery = true, Type = "Text", IsParameterQueryRequired = true]

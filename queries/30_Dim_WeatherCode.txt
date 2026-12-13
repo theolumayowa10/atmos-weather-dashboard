@@ -1,0 +1,40 @@
+// WMO codes used by Open-Meteo.  InArchive = observed in the default-model archive in the
+// Phase 2 audit (2025-26).  Hex = sky theme top colour (design system).  Icon* = icon key,
+// replaced by SVG text in Phase 5.
+let
+    Source = #table(
+        type table [WeatherCode = Int64.Type, Condition = text, ConditionGroup = text, Severity = Int64.Type,
+                    IsThunder = logical, InArchive = logical, HexDay = text, HexNight = text, IconDay = text, IconNight = text],
+        {
+            { 0, "Clear sky",              "Clear",        0, false, true,  "#2F80ED", "#0B1426", "clear-day",    "clear-night"},
+            { 1, "Mainly clear",           "Clear",        0, false, true,  "#2F80ED", "#0B1426", "clear-day",    "clear-night"},
+            { 2, "Partly cloudy",          "Cloudy",       0, false, true,  "#4A6FA5", "#1C2433", "partly-day",   "partly-night"},
+            { 3, "Overcast",               "Cloudy",       0, false, true,  "#5E6B7D", "#1C2433", "overcast",     "overcast"},
+            {45, "Fog",                    "Fog",          1, false, false, "#7D7466", "#1C2433", "fog",          "fog"},
+            {48, "Depositing rime fog",    "Fog",          1, false, false, "#7D7466", "#1C2433", "fog",          "fog"},
+            {51, "Light drizzle",          "Drizzle",      1, false, true,  "#34495E", "#1C2433", "drizzle",      "drizzle"},
+            {53, "Drizzle",                "Drizzle",      1, false, true,  "#34495E", "#1C2433", "drizzle",      "drizzle"},
+            {55, "Dense drizzle",          "Drizzle",      1, false, true,  "#34495E", "#1C2433", "drizzle",      "drizzle"},
+            {56, "Light freezing drizzle", "Drizzle",      1, false, false, "#34495E", "#1C2433", "drizzle",      "drizzle"},
+            {57, "Freezing drizzle",       "Drizzle",      1, false, false, "#34495E", "#1C2433", "drizzle",      "drizzle"},
+            {61, "Light rain",             "Rain",         1, false, true,  "#34495E", "#1C2433", "rain",         "rain"},
+            {63, "Rain",                   "Rain",         2, false, true,  "#34495E", "#1C2433", "rain",         "rain"},
+            {65, "Heavy rain",             "Rain",         3, false, true,  "#34495E", "#1C2433", "rain-heavy",   "rain-heavy"},
+            {66, "Light freezing rain",    "Rain",         2, false, false, "#34495E", "#1C2433", "rain",         "rain"},
+            {67, "Freezing rain",          "Rain",         3, false, false, "#34495E", "#1C2433", "rain-heavy",   "rain-heavy"},
+            {71, "Light snow",             "Snow",         1, false, false, "#5E6B7D", "#1C2433", "snow",         "snow"},
+            {73, "Snow",                   "Snow",         2, false, false, "#5E6B7D", "#1C2433", "snow",         "snow"},
+            {75, "Heavy snow",             "Snow",         3, false, false, "#5E6B7D", "#1C2433", "snow",         "snow"},
+            {77, "Snow grains",            "Snow",         1, false, false, "#5E6B7D", "#1C2433", "snow",         "snow"},
+            {80, "Light rain showers",     "Showers",      1, false, false, "#34495E", "#1C2433", "showers-day",  "showers-night"},
+            {81, "Rain showers",           "Showers",      2, false, false, "#34495E", "#1C2433", "showers-day",  "showers-night"},
+            {82, "Violent rain showers",   "Showers",      3, false, false, "#34495E", "#1C2433", "rain-heavy",   "rain-heavy"},
+            {85, "Light snow showers",     "Snow",         1, false, false, "#5E6B7D", "#1C2433", "snow",         "snow"},
+            {86, "Snow showers",           "Snow",         2, false, false, "#5E6B7D", "#1C2433", "snow",         "snow"},
+            {95, "Thunderstorm",           "Thunderstorm", 3, true,  false, "#232537", "#232537", "thunder",      "thunder"},
+            {96, "Thunderstorm, light hail","Thunderstorm",3, true,  false, "#232537", "#232537", "thunder",      "thunder"},
+            {99, "Thunderstorm, heavy hail","Thunderstorm",3, true,  false, "#232537", "#232537", "thunder",      "thunder"}
+        }
+    )
+in
+    Source

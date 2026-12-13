@@ -1,0 +1,148 @@
+// Archive days up to each location's last non-null archive day, then Forecast days
+// after it; ERA5-Land / ERA5 climate series and the frozen normals merged on; anomaly
+// and plan columns derived.  One row per location x day.
+let
+    Arch = fnTidyDaily(stg_ArchiveDaily, "Archive"),
+    ArchValid = Table.SelectRows(Arch, each [Tmax_C] <> null),
+    Cutoff = Table.Group(ArchValid, {"LocationKey"}, {{"ArchiveCutoff", each List.Max([Date]), type date}}),
+    Fc = fnTidyDaily(stg_ForecastDaily, "Forecast"),
+    FcJoined = Table.NestedJoin(Fc, {"LocationKey"}, Cutoff, {"LocationKey"}, "C", JoinKind.LeftOuter),
+    FcCut = Table.ExpandTableColumn(FcJoined, "C", {"ArchiveCutoff"}),
+    FcAfter = Table.SelectRows(FcCut, each [ArchiveCutoff] = null or [Date] > [ArchiveCutoff]),
+    FcClean = Table.RemoveColumns(FcAfter, {"ArchiveCutoff"}),
+    Combined = Table.Combine({ArchValid, FcClean}),
+
+    // Climate series (Archive rows only; Forecast dates are outside the climate window)
+    JT = Table.NestedJoin(Combined, {"LocationKey", "Date"}, stg_ClimTemp, {"LocationKey", "Date"}, "T", JoinKind.LeftOuter),
+    XT = Table.ExpandTableColumn(JT, "T", {"ClimTmax_C", "ClimTmin_C"}, {"_ClimTmax", "_ClimTmin"}),
+    JP = Table.NestedJoin(XT, {"LocationKey", "Date"}, stg_ClimPrecip, {"LocationKey", "Date"}, "P", JoinKind.LeftOuter),
+    XP = Table.ExpandTableColumn(JP, "P", {"ClimPrecip_mm"}, {"_ClimPrecip"}),
+    ClimT1 = Table.AddColumn(XP, "ClimTmax_C", each if [DataSource] = "Forecast" then null else [_ClimTmax], type number),
+    ClimT2 = Table.AddColumn(ClimT1, "ClimTmin_C", each if [DataSource] = "Forecast" then null else [_ClimTmin], type number),
+    ClimP = Table.AddColumn(ClimT2, "ClimPrecip_mm", each if [DataSource] = "Forecast" then null else [_ClimPrecip], type number),
+    ClimBlank = Table.RemoveColumns(ClimP, {"_ClimTmax", "_ClimTmin", "_ClimPrecip"}),
+    Status = Table.AddColumn(
+        ClimBlank, "ClimStatus",
+        each
+            if [DataSource] = "Forecast" then "Not applicable"
+            else if [ClimTmax_C] <> null and [ClimTmin_C] <> null and [ClimPrecip_mm] <> null then "Available"
+            else if [ClimTmax_C] = null and [ClimTmin_C] = null and [ClimPrecip_mm] = null then "Pending"
+            else "Partial",
+        type text
+    ),
+
+    // Normals
+    AddMonthDay = Table.AddColumn(Status, "MonthDay", each Date.ToText([Date], "MM-dd"), type text),
+    JN = Table.NestedJoin(AddMonthDay, {"LocationKey", "MonthDay"}, ref_Normals, {"LocationKey", "MonthDay"}, "N", JoinKind.LeftOuter),
+    XN = Table.ExpandTableColumn(
+        JN, "N",
+        {"NormTmaxMean", "NormTmaxSD", "NormTminMean", "NormTminSD", "NormPrecipMean", "NormWet1Freq",
+         "NormWet5Freq", "P95Wet_mm", "P95WindowDays"}
+    ),
+
+    // Anomaly rule (Methods tab section 2): Archive rows only, each test needs its own inputs
+    AddDepTmax = Table.AddColumn(XN, "DepTmax_C", each if [ClimTmax_C] = null or [NormTmaxMean] = null then null else [ClimTmax_C] - [NormTmaxMean], type number),
+    AddDepTmin = Table.AddColumn(AddDepTmax, "DepTmin_C", each if [ClimTmin_C] = null or [NormTminMean] = null then null else [ClimTmin_C] - [NormTminMean], type number),
+    AddZTmax = Table.AddColumn(AddDepTmin, "ZTmax", each if [DepTmax_C] = null or [NormTmaxSD] = null or [NormTmaxSD] = 0 then null else [DepTmax_C] / [NormTmaxSD], type number),
+    AddZTmin = Table.AddColumn(AddZTmax, "ZTmin", each if [DepTmin_C] = null or [NormTminSD] = null or [NormTminSD] = 0 then null else [DepTmin_C] / [NormTminSD], type number),
+    AddHot = Table.AddColumn(AddZTmin, "IsHotDay", each if [ZTmax] = null then null else if [ZTmax] > 2 then 1 else 0, Int64.Type),
+    AddCool = Table.AddColumn(AddHot, "IsCoolDay", each if [ZTmax] = null then null else if [ZTmax] < -2 then 1 else 0, Int64.Type),
+    AddWarmN = Table.AddColumn(AddCool, "IsWarmNight", each if [ZTmin] = null then null else if [ZTmin] > 2 then 1 else 0, Int64.Type),
+    AddCoolN = Table.AddColumn(AddWarmN, "IsCoolNight", each if [ZTmin] = null then null else if [ZTmin] < -2 then 1 else 0, Int64.Type),
+    AddWet = Table.AddColumn(AddCoolN, "IsVeryWetDay", each if [ClimPrecip_mm] = null or [P95Wet_mm] = null then null else if [ClimPrecip_mm] > [P95Wet_mm] then 1 else 0, Int64.Type),
+    AddAnom = Table.AddColumn(
+        AddWet, "IsAnomaly",
+        each
+            let flags = List.RemoveNulls({[IsHotDay], [IsCoolDay], [IsWarmNight], [IsCoolNight], [IsVeryWetDay]}) in
+            if List.IsEmpty(flags) then null else List.Max(flags),
+        Int64.Type
+    ),
+    AddLabel = Table.AddColumn(
+        AddAnom, "AnomalyLabel",
+        each
+            let labels = List.Select(
+                {
+                    if [IsHotDay] = 1 then "Hot day" else null, if [IsCoolDay] = 1 then "Cool day" else null,
+                    if [IsWarmNight] = 1 then "Warm night" else null, if [IsCoolNight] = 1 then "Cool night" else null,
+                    if [IsVeryWetDay] = 1 then "Very wet day" else null
+                },
+                each _ <> null)
+            in if List.IsEmpty(labels) then null else Text.Combine(labels, ", "),
+        type text
+    ),
+
+    // Plan columns: previous day's rain by location (self-join on Date - 1)
+    PrevKey = Table.AddColumn(AddLabel, "PrevDate", each Date.AddDays([Date], -1), type date),
+    Prev = Table.SelectColumns(Combined, {"LocationKey", "Date", "Precip_mm"}),
+    PrevRenamed = Table.RenameColumns(Prev, {{"Date", "PrevDate"}, {"Precip_mm", "PrevDayPrecip_mm"}}),
+    JPrev = Table.NestedJoin(PrevKey, {"LocationKey", "PrevDate"}, PrevRenamed, {"LocationKey", "PrevDate"}, "PD", JoinKind.LeftOuter),
+    XPrev = Table.ExpandTableColumn(JPrev, "PD", {"PrevDayPrecip_mm"}),
+    // Rule AG5 (Provisional): unsuitable if rain >= 5 mm that day or >= 10 mm the day before
+    AddFW = Table.AddColumn(
+        XPrev, "FieldWorkOK",
+        each if [Precip_mm] = null or [PrevDayPrecip_mm] = null then null
+             else if [Precip_mm] < 5 and [PrevDayPrecip_mm] < 10 then 1 else 0,
+        Int64.Type
+    ),
+    AddFWR = Table.AddColumn(
+        AddFW, "FieldWorkReason",
+        each if [FieldWorkOK] = null then "Insufficient data"
+             else if [FieldWorkOK] = 1 then "Suitable"
+             else Text.Combine(List.RemoveNulls({
+                 if [Precip_mm] >= 5 then "Rain >= 5 mm today" else null,
+                 if [PrevDayPrecip_mm] >= 10 then "Rain >= 10 mm yesterday" else null}), "; "),
+        type text
+    ),
+    // Rule AG7: maize flowering heat flag (shown only when the user switches it on)
+    AddMaize = Table.AddColumn(AddFWR, "MaizeHeatFlag", each if [Tmax_C] = null then null else if [Tmax_C] >= 37.9 then 1 else 0, Int64.Type),
+
+    // Persistent departure (separate from the daily anomaly flags; never combined into one score).
+    // DepTmean_C = departure of (Tmax + Tmin) / 2 from its 1991-2020 normal, ERA5-Land.
+    // Trailing 30 calendar days per location (rows are continuous daily, validated), at least
+    // 24 of 30 values required (80%); null on rows whose own departure is null (Pending, Forecast).
+    AddDepMean = Table.AddColumn(AddMaize, "DepTmean_C", each if [DepTmax_C] = null or [DepTmin_C] = null then null else ([DepTmax_C] + [DepTmin_C]) / 2, type number),
+    RollOne = (t as table) as table =>
+        let
+            Sorted = Table.Buffer(Table.Sort(t, {{"Date", Order.Ascending}})),
+            Deps = List.Buffer(Sorted[DepTmean_C]),
+            Stats = List.Buffer(List.Transform(
+                List.Positions(Deps),
+                (i) =>
+                    let
+                        w = List.RemoveNulls(List.Range(Deps, List.Max({0, i - 29}), List.Min({30, i + 1}))),
+                        c = List.Count(w),
+                        ok = c >= 24 and Deps{i} <> null
+                    in
+                        [N = c, Mean = if ok then List.Average(w) else null,
+                         Pct = if ok then List.Count(List.Select(w, each _ > 0)) / c else null]
+            )),
+            Indexed = Table.AddIndexColumn(Sorted, "_i", 0, 1, Int64.Type),
+            R1 = Table.AddColumn(Indexed, "Roll30_N", each Stats{[_i]}[N], Int64.Type),
+            R2 = Table.AddColumn(R1, "Roll30_DepTmean_C", each Stats{[_i]}[Mean], type number),
+            R3 = Table.AddColumn(R2, "Roll30_PctAboveNormal", each Stats{[_i]}[Pct], type number)
+        in
+            Table.RemoveColumns(R3, {"_i"}),
+    Grouped = Table.Group(AddDepMean, {"LocationKey"}, {{"_rows", each RollOne(_), type table}}),
+    Rolled = Table.Combine(Grouped[_rows]),
+    WithLog = Table.AddColumn(
+        Rolled, "_RequestLog",
+        each RequestLog,
+        type text
+    ),
+    RequestLog = Text.Combine(
+        List.Transform({stg_ArchiveDaily, stg_ForecastDaily, stg_ClimTemp, stg_ClimPrecip}, each Value.Metadata(_)[RequestLog]? ?? "no log"),
+        " | "
+    ),
+    Ordered = Table.SelectColumns(
+        WithLog,
+        {"LocationKey", "Date", "DataSource", "WeatherCode", "Tmax_C", "Tmin_C", "AppTmax_C", "AppTmin_C",
+         "Precip_mm", "PrecipHours", "PrecipProbMax_pct", "UVMax", "WindMax_kmh", "GustMax_kmh", "ET0_mm",
+         "Sunrise", "Sunset", "ClimTmax_C", "ClimTmin_C", "ClimPrecip_mm", "ClimStatus", "MonthDay",
+         "NormTmaxMean", "NormTmaxSD", "NormTminMean", "NormTminSD", "NormPrecipMean", "NormWet1Freq",
+         "NormWet5Freq", "P95Wet_mm", "P95WindowDays", "DepTmax_C", "DepTmin_C", "ZTmax", "ZTmin",
+         "IsHotDay", "IsCoolDay", "IsWarmNight", "IsCoolNight", "IsVeryWetDay", "IsAnomaly", "AnomalyLabel",
+         "PrevDayPrecip_mm", "FieldWorkOK", "FieldWorkReason", "MaizeHeatFlag",
+         "DepTmean_C", "Roll30_DepTmean_C", "Roll30_PctAboveNormal", "Roll30_N", "_RequestLog"}
+    )
+in
+    Ordered

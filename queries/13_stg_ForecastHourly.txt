@@ -1,0 +1,14 @@
+// Referenced by: Fact_Hourly, Fact_PlanBlock.
+let
+    Query = [
+        latitude = fnCoordList("Latitude"),
+        longitude = fnCoordList("Longitude"),
+        hourly = "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,cloud_cover,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m,dew_point_2m,precipitation_probability,visibility,uv_index",
+        timezone = "Africa/Lagos",
+        past_days = "7",
+        forecast_days = "10"
+    ],
+    Source = fnOpenMeteo("https://api.open-meteo.com", "v1/forecast", Query),
+    Long = fnBlockToTable(Source, "hourly") meta [RequestLog = Value.Metadata(Source)[RequestLog]]
+in
+    Long

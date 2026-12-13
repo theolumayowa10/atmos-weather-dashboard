@@ -1,0 +1,95 @@
+// Enable load: OFF.  Run once, on demand, in the Power Query editor (click the query).
+// It re-evaluates the fact queries, so it makes its own Open-Meteo calls (about the same
+// weight as one refresh).  Wait at least 65 s after a refresh before opening it; any 429 is
+// retried by fnOpenMeteo and appears in the _RequestLog check below.
+let
+    H = Table.Buffer(Fact_Hourly),
+    D = Table.Buffer(Fact_Daily),
+    P = Table.Buffer(Fact_PlanBlock),
+    C = Table.Buffer(Fact_Current),
+    nLoc = Table.RowCount(ref_Locations),
+    nDays = Table.RowCount(Dim_Date),
+    fcDays = List.Count(List.Select(Dim_Date[Date], each _ >= pTodayWAT)),
+    Row = (tbl as text, check as text, ok as logical, detail as text) =>
+        [Table = tbl, Check = check, Result = if ok then "PASS" else "FAIL", Detail = detail],
+    Dupes = (t as table, keys as list) as number => Table.RowCount(t) - Table.RowCount(Table.Distinct(Table.SelectColumns(t, keys))),
+    Nulls = (t as table, cols as list) as number =>
+        List.Sum(List.Transform(cols, (c) => List.Count(List.Select(Table.Column(t, c), each _ = null)))),
+    Seam = (t as table, key as text, stepOK as function) as list =>
+        // locations where the first Forecast row is not exactly one step after the last Archive row
+        List.Select(
+            List.Distinct(t[LocationKey]),
+            (k) =>
+                let
+                    r = Table.SelectRows(t, each [LocationKey] = k),
+                    la = List.Max(Table.SelectRows(r, each [DataSource] = "Archive")[key]),
+                    ff = List.Min(Table.SelectRows(r, each [DataSource] = "Forecast")[key])
+                in
+                    la = null or ff = null or not stepOK(la, ff)
+        ),
+    Gaps = (t as table, key as text, step as function, perLoc as number) as list =>
+        // locations whose row count is not equal to the span from first to last key
+        List.Select(
+            List.Distinct(t[LocationKey]),
+            (k) =>
+                let
+                    v = Table.SelectRows(t, each [LocationKey] = k)[key]
+                in
+                    List.Count(v) <> perLoc or step(List.Min(v), List.Max(v)) + 1 <> List.Count(v)
+        ),
+    HourSpan = (a, b) => Duration.TotalHours(b - a),
+    DaySpan = (a, b) => Duration.Days(b - a),
+    HSeam = Seam(H, "DateTime", (a, b) => b - a = #duration(0, 1, 0, 0)),
+    DSeam = Seam(D, "Date", (a, b) => b - a = #duration(1, 0, 0, 0)),
+    HGaps = Gaps(H, "DateTime", HourSpan, nDays * 24),
+    DGaps = Gaps(D, "Date", DaySpan, nDays),
+    LogOK = (t as table) => List.AllTrue(List.Transform(List.Distinct(t[_RequestLog]), each _ <> null and Text.Length(_) > 0 and not Text.Contains(_, "no log"))),
+    LogText = (t as table) => Text.Combine(List.Distinct(t[_RequestLog]), " || "),
+    DateSet = List.Buffer(Dim_Date[Date]),
+    FcD = Table.SelectRows(D, each [DataSource] = "Forecast"),
+    Rows = {
+        Row("Fact_Hourly", "Row count = locations x Dim_Date days x 24", Table.RowCount(H) = nLoc * nDays * 24,
+            Text.From(Table.RowCount(H)) & " vs " & Text.From(nLoc * nDays * 24)),
+        Row("Fact_Daily", "Row count = locations x Dim_Date days", Table.RowCount(D) = nLoc * nDays,
+            Text.From(Table.RowCount(D)) & " vs " & Text.From(nLoc * nDays)),
+        Row("Fact_PlanBlock", "Row count = locations x forecast days from today x 8", Table.RowCount(P) = nLoc * fcDays * 8,
+            Text.From(Table.RowCount(P)) & " vs " & Text.From(nLoc * fcDays * 8)),
+        Row("Fact_Current", "One row per location", Table.RowCount(C) = nLoc, Text.From(Table.RowCount(C))),
+        Row("Fact_Hourly", "No duplicate LocationKey + DateTime", Dupes(H, {"LocationKey", "DateTime"}) = 0, Text.From(Dupes(H, {"LocationKey", "DateTime"}))),
+        Row("Fact_Daily", "No duplicate LocationKey + Date", Dupes(D, {"LocationKey", "Date"}) = 0, Text.From(Dupes(D, {"LocationKey", "Date"}))),
+        Row("Fact_PlanBlock", "No duplicate LocationKey + Date + BlockKey", Dupes(P, {"LocationKey", "Date", "BlockKey"}) = 0,
+            Text.From(Dupes(P, {"LocationKey", "Date", "BlockKey"}))),
+        Row("Fact_Hourly", "Seam: first Forecast hour = last Archive hour + 1 h, every location", List.IsEmpty(HSeam),
+            if List.IsEmpty(HSeam) then "all " & Text.From(nLoc) else "failing keys " & Text.Combine(List.Transform(HSeam, Text.From), ",")),
+        Row("Fact_Daily", "Seam: first Forecast day = last Archive day + 1, every location", List.IsEmpty(DSeam),
+            if List.IsEmpty(DSeam) then "all " & Text.From(nLoc) else "failing keys " & Text.Combine(List.Transform(DSeam, Text.From), ",")),
+        Row("Fact_Hourly", "Continuous hours, no gaps", List.IsEmpty(HGaps), "failing keys " & Text.Combine(List.Transform(HGaps, Text.From), ",")),
+        Row("Fact_Daily", "Continuous days, no gaps", List.IsEmpty(DGaps), "failing keys " & Text.Combine(List.Transform(DGaps, Text.From), ",")),
+        Row("All facts", "DataSource only Archive or Forecast",
+            List.IsEmpty(List.Difference(List.Distinct(H[DataSource] & D[DataSource] & P[DataSource]), {"Archive", "Forecast"})),
+            Text.Combine(List.Sort(List.Distinct(H[DataSource] & D[DataSource] & P[DataSource])), ",")),
+        Row("All facts", "All 20 locations present in each fact",
+            List.AllTrue(List.Transform({H, D, P, C}, each List.Count(List.Distinct([LocationKey])) = nLoc)),
+            Text.Combine(List.Transform({H, D, P, C}, each Text.From(List.Count(List.Distinct([LocationKey])))), "/")),
+        Row("Fact_Daily", "Every Date in Dim_Date", List.IsEmpty(List.Difference(List.Distinct(D[Date]), DateSet)), "ok"),
+        Row("Fact_Hourly", "Every Date in Dim_Date", List.IsEmpty(List.Difference(List.Distinct(H[Date]), DateSet)), "ok"),
+        Row("All facts", "No nulls in key columns",
+            Nulls(H, {"LocationKey", "Date", "Hour", "DateTime", "DataSource"}) + Nulls(D, {"LocationKey", "Date", "DataSource", "MonthDay"})
+              + Nulls(P, {"LocationKey", "Date", "BlockKey"}) + Nulls(C, {"LocationKey"}) = 0, "ok"),
+        Row("Fact_Daily", "Normals matched on every row", Nulls(D, {"NormTmaxMean", "NormTminMean", "P95Wet_mm"}) = 0,
+            Text.From(Nulls(D, {"NormTmaxMean", "NormTminMean", "P95Wet_mm"})) & " nulls"),
+        Row("Fact_Daily", "Anomaly flags and Roll30 null on every Forecast row",
+            Nulls(FcD, {"IsAnomaly", "Roll30_DepTmean_C", "Roll30_PctAboveNormal", "DepTmean_C"}) = Table.RowCount(FcD) * 4,
+            Text.From(Table.RowCount(FcD)) & " forecast rows"),
+        Row("Fact_Daily", "Roll30 % above normal within 0-1, N within 0-30",
+            List.AllTrue(List.Transform(List.RemoveNulls(D[Roll30_PctAboveNormal]), each _ >= 0 and _ <= 1))
+              and List.Max(D[Roll30_N]) <= 30, "ok"),
+        Row("ref_Normals", "7,320 rows (20 x 366)", Table.RowCount(ref_Normals) = 7320, Text.From(Table.RowCount(ref_Normals))),
+        Row("Fact_Daily", "_RequestLog populated (metadata survived)", LogOK(D), LogText(D)),
+        Row("Fact_Hourly", "_RequestLog populated (metadata survived)", LogOK(H), LogText(H)),
+        Row("Fact_PlanBlock", "_RequestLog populated (metadata survived)", LogOK(P), LogText(P)),
+        Row("Fact_Current", "_RequestLog populated (metadata survived)", LogOK(C), LogText(C))
+    },
+    Result = Table.FromRecords(Rows, type table [Table = text, Check = text, Result = text, Detail = text])
+in
+    Result

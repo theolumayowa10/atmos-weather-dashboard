@@ -1,0 +1,181 @@
+// ===== Map page (Ondo) — Display folder: Map Page =====
+// STEP A — disconnected metric table (Table tools > New table). Order column is hidden and used as Sort by column.
+Map Metric =
+DATATABLE (
+    "Map Metric", STRING,
+    "MapMetricOrder", INTEGER,
+    {
+        { "Temp now", 1 },
+        { "Rain tomorrow", 2 },
+        { "Rain 30 days", 3 },
+        { "Rain vs normal", 4 },
+        { "Temp vs normal", 5 }
+    }
+)
+
+// STEP B — measures
+Map Selected Metric =
+SELECTEDVALUE ( 'Map Metric'[Map Metric], "Rain 30 days" )
+
+// Common windows for all 18 LGAs, so every LGA is compared over the same days
+Map Rain Window End =
+MINX (
+    CALCULATETABLE ( VALUES ( Dim_Location[LocationKey] ), REMOVEFILTERS ( Dim_Location ), Dim_Location[Role] = "Focus" ),
+    [Last Archive Date]
+)
+
+Map Climate Window End =
+MINX (
+    CALCULATETABLE ( VALUES ( Dim_Location[LocationKey] ), REMOVEFILTERS ( Dim_Location ), Dim_Location[Role] = "Focus" ),
+    [Last Climate Date]
+)
+
+// 1. Current temperature (Open-Meteo current, operational model)
+Map Temp Now =
+IF ( [Selected Location Count] = 1, MAX ( Fact_Current[Temp_C] ) )
+
+// 2. Tomorrow's maximum rain probability (forecast)
+Map Rain Tomorrow =
+VAR _D = [Report Date] + 1
+RETURN
+    IF ( [Selected Location Count] = 1,
+        CALCULATE ( MAX ( Fact_Daily[PrecipProbMax_pct] ), REMOVEFILTERS ( Dim_Date ), Fact_Daily[Date] = _D ) )
+
+// 3. Rain total, last 30 archive days (operational archive, ~8 km grid)
+Map Rain 30d =
+VAR _E = [Map Rain Window End]
+RETURN
+    IF ( [Selected Location Count] = 1,
+        CALCULATE (
+            SUM ( Fact_Daily[Precip_mm] ),
+            REMOVEFILTERS ( Dim_Date ),
+            Fact_Daily[DataSource] = "Archive",
+            Fact_Daily[Date] > _E - 30, Fact_Daily[Date] <= _E ) )
+
+// 4. ERA5 rain as % of the ERA5 1991-2020 normal, 30 days to the last ERA5 day (like with like, Methods s.2)
+Map Rain vs Normal =
+VAR _E = [Map Climate Window End]
+VAR _W =
+    CALCULATETABLE (
+        Fact_Daily, REMOVEFILTERS ( Dim_Date ),
+        Fact_Daily[ClimStatus] = "Available",
+        Fact_Daily[Date] > _E - 30, Fact_Daily[Date] <= _E )
+VAR _Days = COUNTROWS ( _W )
+VAR _R = SUMX ( _W, Fact_Daily[ClimPrecip_mm] )
+VAR _N = SUMX ( _W, Fact_Daily[NormPrecipMean] )
+RETURN
+    IF ( [Selected Location Count] = 1 && _Days = 30 && _N > 0, DIVIDE ( _R, _N ) * 100 )
+
+// 5. Persistent departure (validated column Roll30_DepTmean_C, ERA5-Land) on the last ERA5 day
+Map Temp vs Normal =
+VAR _E = [Map Climate Window End]
+RETURN
+    IF ( [Selected Location Count] = 1,
+        CALCULATE ( MAX ( Fact_Daily[Roll30_DepTmean_C] ), REMOVEFILTERS ( Dim_Date ), Fact_Daily[Date] = _E ) )
+
+// The value the map and ranking show
+Map Value =
+SWITCH (
+    [Map Selected Metric],
+    "Temp now", [Map Temp Now],
+    "Rain tomorrow", [Map Rain Tomorrow],
+    "Rain 30 days", [Map Rain 30d],
+    "Rain vs normal", [Map Rain vs Normal],
+    "Temp vs normal", [Map Temp vs Normal]
+)
+
+Map Value Label =
+VAR _V = [Map Value]
+RETURN
+    IF ( NOT ISBLANK ( _V ),
+        SWITCH (
+            [Map Selected Metric],
+            "Temp now", FORMAT ( _V, "0.0" ) & "°C",
+            "Rain tomorrow", FORMAT ( _V, "0" ) & "%",
+            "Rain 30 days", FORMAT ( _V, "0.0" ) & " mm",
+            "Rain vs normal", FORMAT ( _V, "0" ) & "% of normal",
+            "Temp vs normal", FORMAT ( _V, "+0.0;-0.0;0.0" ) & "°C" ) )
+
+// One caption line: what the colour means and which days/source
+Map Caption =
+VAR _M = [Map Selected Metric]
+VAR _E1 = [Map Rain Window End]
+VAR _E2 = [Map Climate Window End]
+RETURN
+    SWITCH (
+        _M,
+        "Temp now", "Air temperature now · as of " & FORMAT ( [Observed At], "h:mm AM/PM" ) & " WAT",
+        "Rain tomorrow", "Highest rain chance during tomorrow, " & FORMAT ( [Report Date] + 1, "ddd d mmm" ),
+        "Rain 30 days", "Rain total, " & FORMAT ( _E1 - 29, "d mmm" ) & " – " & FORMAT ( _E1, "d mmm" ),
+        "Rain vs normal", "ERA5 rain vs 1991–2020 normal, " & FORMAT ( _E2 - 29, "d mmm" ) & " – " & FORMAT ( _E2, "d mmm" )
+            & " · Akoko NE/SW and Akure N/S share a rainfall cell",
+        "Temp vs normal", "30-day mean temperature vs 1991–2020 normal, to " & FORMAT ( _E2, "d mmm" ) & " (ERA5-Land)"
+    )
+
+// STEP C — cards (LABEL|VALUE|DETAIL). Always all 18 Ondo LGAs, whatever the location slicer says.
+Map Card 1 =
+VAR _M = [Map Selected Metric]
+VAR _T =
+    ADDCOLUMNS (
+        CALCULATETABLE ( SUMMARIZE ( Dim_Location, Dim_Location[LocationKey], Dim_Location[ShortLabel], Dim_Location[SortOrder] ),
+            REMOVEFILTERS ( Dim_Location ), Dim_Location[Role] = "Focus" ),
+        "@v", VAR _K = Dim_Location[LocationKey]
+              RETURN CALCULATE ( [Map Value], REMOVEFILTERS ( Dim_Location ), Dim_Location[LocationKey] = _K ) )
+VAR _V = FILTER ( _T, NOT ISBLANK ( [@v] ) )
+VAR _Top = TOPN ( 1, _V, [@v], DESC, Dim_Location[SortOrder], ASC )
+VAR _Name = MAXX ( _Top, Dim_Location[ShortLabel] )
+VAR _K1 = MAXX ( _Top, Dim_Location[LocationKey] )
+VAR _Lbl = CALCULATE ( [Map Value Label], REMOVEFILTERS ( Dim_Location ), Dim_Location[LocationKey] = _K1 )
+RETURN
+    IF ( NOT ISEMPTY ( _V ),
+        SWITCH ( _M,
+            "Temp now", "WARMEST NOW",
+            "Rain tomorrow", "HIGHEST RAIN CHANCE",
+            "Rain 30 days", "WETTEST LGA · 30 DAYS",
+            "Rain vs normal", "WETTEST VS NORMAL",
+            "Temp vs normal", "WARMEST VS NORMAL" )
+            & "|" & _Name & "|" & _Lbl )
+
+Map Card 2 =
+VAR _M = [Map Selected Metric]
+VAR _T =
+    ADDCOLUMNS (
+        CALCULATETABLE ( SUMMARIZE ( Dim_Location, Dim_Location[LocationKey], Dim_Location[ShortLabel], Dim_Location[SortOrder] ),
+            REMOVEFILTERS ( Dim_Location ), Dim_Location[Role] = "Focus" ),
+        "@v", VAR _K = Dim_Location[LocationKey]
+              RETURN CALCULATE ( [Map Value], REMOVEFILTERS ( Dim_Location ), Dim_Location[LocationKey] = _K ) )
+VAR _V = FILTER ( _T, NOT ISBLANK ( [@v] ) )
+VAR _Bot = TOPN ( 1, _V, [@v], ASC, Dim_Location[SortOrder], ASC )
+VAR _Name = MAXX ( _Bot, Dim_Location[ShortLabel] )
+VAR _K1 = MAXX ( _Bot, Dim_Location[LocationKey] )
+VAR _Lbl = CALCULATE ( [Map Value Label], REMOVEFILTERS ( Dim_Location ), Dim_Location[LocationKey] = _K1 )
+RETURN
+    IF ( NOT ISEMPTY ( _V ),
+        SWITCH ( _M,
+            "Temp now", "COOLEST NOW",
+            "Rain tomorrow", "LOWEST RAIN CHANCE",
+            "Rain 30 days", "DRIEST LGA · 30 DAYS",
+            "Rain vs normal", "DRIEST VS NORMAL",
+            "Temp vs normal", "LOWEST VS NORMAL" )
+            & "|" & _Name & "|" & _Lbl )
+
+Map Card 3 =
+VAR _M = [Map Selected Metric]
+VAR _T =
+    ADDCOLUMNS (
+        CALCULATETABLE ( VALUES ( Dim_Location[LocationKey] ), REMOVEFILTERS ( Dim_Location ), Dim_Location[Role] = "Focus" ),
+        "@v", VAR _K = Dim_Location[LocationKey]
+              RETURN CALCULATE ( [Map Value], REMOVEFILTERS ( Dim_Location ), Dim_Location[LocationKey] = _K ) )
+VAR _V = FILTER ( _T, NOT ISBLANK ( [@v] ) )
+VAR _N = COUNTROWS ( _V )
+VAR _Avg = AVERAGEX ( _V, [@v] )
+VAR _E1 = [Map Rain Window End]
+VAR _E2 = [Map Climate Window End]
+RETURN
+    IF ( _N > 0,
+        SWITCH ( _M,
+            "Temp now", "ONDO AVERAGE NOW|" & FORMAT ( _Avg, "0.0" ) & "°C|" & _N & " LGAs · as of " & FORMAT ( [Observed At], "h:mm AM/PM" ),
+            "Rain tomorrow", "RAIN LIKELY TOMORROW|" & ( COUNTROWS ( FILTER ( _V, [@v] >= 50 ) ) + 0 ) & " of " & _N & " LGAs|Rain chance of 50% or more",
+            "Rain 30 days", "ONDO AVERAGE · 30 DAYS|" & FORMAT ( _Avg, "0.0" ) & " mm|" & FORMAT ( _E1 - 29, "d mmm" ) & " – " & FORMAT ( _E1, "d mmm" ),
+            "Rain vs normal", "ABOVE NORMAL RAIN|" & ( COUNTROWS ( FILTER ( _V, [@v] > 100 ) ) + 0 ) & " of " & _N & " LGAs|ERA5, " & FORMAT ( _E2 - 29, "d mmm" ) & " – " & FORMAT ( _E2, "d mmm" ),
+            "Temp vs normal", "WARMER THAN NORMAL|" & ( COUNTROWS ( FILTER ( _V, [@v] > 0 ) ) + 0 ) & " of " & _N & " LGAs|30-day mean to " & FORMAT ( _E2, "d mmm" ) ) )

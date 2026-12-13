@@ -1,0 +1,4 @@
+let
+    Source = Date.AddDays(pTodayWAT, -371)
+in
+    Source

@@ -1,0 +1,10 @@
+// The ONLY line that changes between development and publishing.
+//   Development (now): the local file below.  Works in Desktop; would need a gateway in the Service.
+//   Publishing: replace the body with
+//       Web.Contents("https://raw.githubusercontent.com", [RelativePath = "<user>/<repo>/<branch>/data/atmos_normals_1991_2020.csv"])
+//   once the repository exists (static host, anonymous, refreshes without a gateway).
+// Keep only one source here: a query that names both makes the Service list both as data sources.
+let
+    Source = File.Contents(pNormalsLocalPath)
+in
+    Source

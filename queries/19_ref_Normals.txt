@@ -1,0 +1,34 @@
+// Frozen 1991-2020 normals (atmos_normals.py output), 7,320 rows.  Merged into
+// Fact_Daily on LocationKey + MonthDay; not loaded.
+let
+    Source = Csv.Document(src_Normals, [Delimiter = ",", Columns = 17, Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+    Promoted = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
+    Typed = Table.TransformColumnTypes(
+        Promoted,
+        {
+            {"LocationKey", Int64.Type}, {"LocationName", type text}, {"State", type text}, {"MonthDay", type text},
+            {"NormTmaxMean", type number}, {"NormTmaxSD", type number}, {"NTmax", Int64.Type},
+            {"NormTminMean", type number}, {"NormTminSD", type number}, {"NTmin", Int64.Type},
+            {"NormPrecipMean", type number}, {"NormWet1Freq", type number}, {"NormWet5Freq", type number},
+            {"NPrecip", Int64.Type}, {"P95Wet", type number}, {"P95WindowDays", Int64.Type}, {"NWet", Int64.Type}
+        },
+        "en-US"
+    ),
+    Checked =
+        if Table.RowCount(Typed) <> 7320 then
+            error Error.Record("ref_Normals", "Expected 7,320 rows, got " & Text.From(Table.RowCount(Typed)))
+        else
+            Typed,
+    Slim = Table.SelectColumns(
+        Checked,
+        {"LocationKey", "MonthDay", "NormTmaxMean", "NormTmaxSD", "NormTminMean", "NormTminSD",
+         "NormPrecipMean", "NormWet1Freq", "NormWet5Freq", "P95Wet", "P95WindowDays"}
+    ),
+    Renamed = Table.RenameColumns(Slim, {{"P95Wet", "P95Wet_mm"}})
+in
+    Renamed
+
+
+// =====================================================================================
+// Dimensions (Enable load ON)
+// =====================================================================================

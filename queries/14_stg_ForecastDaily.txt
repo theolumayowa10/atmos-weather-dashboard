@@ -1,0 +1,14 @@
+// Referenced by: Fact_Daily.
+let
+    Query = [
+        latitude = fnCoordList("Latitude"),
+        longitude = fnCoordList("Longitude"),
+        daily = "weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,sunrise,sunset,uv_index_max,precipitation_sum,precipitation_hours,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,et0_fao_evapotranspiration",
+        timezone = "Africa/Lagos",
+        past_days = "7",
+        forecast_days = "10"
+    ],
+    Source = fnOpenMeteo("https://api.open-meteo.com", "v1/forecast", Query),
+    Long = fnBlockToTable(Source, "daily") meta [RequestLog = Value.Metadata(Source)[RequestLog]]
+in
+    Long

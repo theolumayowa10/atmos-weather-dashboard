@@ -1,0 +1,11 @@
+// 3-hour blocks.  SprayEligible = rule AG2 (06-09, 09-12, 15-18; 12-15 is the hottest block).
+let
+    Source = #table(
+        type table [BlockKey = Int64.Type, BlockLabel = text, BlockStartHour = Int64.Type, SprayEligible = logical],
+        {
+            {0, "00-03", 0, false}, {1, "03-06", 3, false}, {2, "06-09", 6, true}, {3, "09-12", 9, true},
+            {4, "12-15", 12, false}, {5, "15-18", 15, true}, {6, "18-21", 18, false}, {7, "21-24", 21, false}
+        }
+    )
+in
+    Source

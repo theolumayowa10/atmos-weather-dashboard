@@ -1,0 +1,135 @@
+// ===== Tiles folder: inputs for the six condition tiles =====
+// All read the current hour (Now Hour) or a 24-hour window from it, for one location.
+// Hourly lookups use Fact_Hourly[Date] + [Hour] (exact keys), and windows use a
+// half-minute tolerance on DateTime, because stored times carry tiny fractions.
+
+UV Now =
+VAR _H = [Now Hour]
+RETURN
+    IF ( [Selected Location Count] = 1,
+        CALCULATE ( MAX ( Fact_Hourly[UV] ), REMOVEFILTERS ( Dim_Date ), REMOVEFILTERS ( Dim_Hour ),
+            Fact_Hourly[Date] = DATE ( YEAR ( _H ), MONTH ( _H ), DAY ( _H ) ),
+            Fact_Hourly[Hour] = HOUR ( _H ) ) )
+
+UV Peak Next 24h =
+VAR _H = [Now Hour]
+VAR _E = 1 / 2880
+RETURN
+    IF ( [Selected Location Count] = 1,
+        CALCULATE ( MAX ( Fact_Hourly[UV] ), REMOVEFILTERS ( Dim_Date ), REMOVEFILTERS ( Dim_Hour ),
+            Fact_Hourly[DateTime] >= _H - _E && Fact_Hourly[DateTime] < _H + 1 - _E ) )
+
+UV Peak Time =
+VAR _H = [Now Hour]
+VAR _E = 1 / 2880
+VAR _P = [UV Peak Next 24h]
+RETURN
+    IF ( NOT ISBLANK ( _P ),
+        CALCULATE ( MIN ( Fact_Hourly[DateTime] ), REMOVEFILTERS ( Dim_Date ), REMOVEFILTERS ( Dim_Hour ),
+            Fact_Hourly[DateTime] >= _H - _E && Fact_Hourly[DateTime] < _H + 1 - _E,
+            Fact_Hourly[UV] = _P ) )
+
+UV Band =
+// WHO UV index categories, on the rounded index (spec section 3)
+VAR _U = ROUND ( [UV Now], 0 )
+RETURN
+    IF ( NOT ISBLANK ( [UV Now] ),
+        SWITCH ( TRUE (), _U <= 2, "Low", _U <= 5, "Moderate", _U <= 7, "High", _U <= 10, "Very high", "Extreme" ) )
+
+UV Sentence =
+VAR _P = ROUND ( [UV Peak Next 24h], 0 )
+VAR _T = [UV Peak Time]
+VAR _Band = SWITCH ( TRUE (), _P <= 2, "Low", _P <= 5, "Moderate", _P <= 7, "High", _P <= 10, "Very high", "Extreme" )
+VAR _Day = IF ( INT ( _T ) > INT ( [Now Hour] ), " tomorrow", "" )
+RETURN
+    IF ( NOT ISBLANK ( _T ),
+        IF ( _P <= 2, "Low for the next 24 hours",
+            "Peaks at " & _P & " (" & _Band & ") around " & FORMAT ( _T, "h AM/PM" ) & _Day ) )
+
+Dew Point Now =
+VAR _H = [Now Hour]
+RETURN
+    IF ( [Selected Location Count] = 1,
+        CALCULATE ( MAX ( Fact_Hourly[DewPoint_C] ), REMOVEFILTERS ( Dim_Date ), REMOVEFILTERS ( Dim_Hour ),
+            Fact_Hourly[Date] = DATE ( YEAR ( _H ), MONTH ( _H ), DAY ( _H ) ),
+            Fact_Hourly[Hour] = HOUR ( _H ) ) )
+
+Humidity Sentence =
+VAR _D = [Dew Point Now]
+RETURN IF ( NOT ISBLANK ( _D ), "The dew point is " & FORMAT ( ROUND ( _D, 0 ), "0" ) & "° right now" )
+
+Wind Dir Now =
+IF ( [Selected Location Count] = 1, SELECTEDVALUE ( Fact_Current[WindDir_deg] ) )
+
+Wind Compass =
+VAR _D = [Wind Dir Now]
+VAR _I = MOD ( ROUND ( _D / 22.5, 0 ), 16 )
+RETURN
+    IF ( NOT ISBLANK ( _D ),
+        SWITCH ( _I, 0, "N", 1, "NNE", 2, "NE", 3, "ENE", 4, "E", 5, "ESE", 6, "SE", 7, "SSE",
+            8, "S", 9, "SSW", 10, "SW", 11, "WSW", 12, "W", 13, "WNW", 14, "NW", 15, "NNW" ) )
+
+Wind Sentence =
+VAR _G = [Gust Now]
+VAR _C = [Wind Compass]
+RETURN
+    IF ( NOT ISBLANK ( _G ),
+        "From the " & _C & ", gusts up to " & FORMAT ( ROUND ( _G, 0 ), "0" ) & " km/h" )
+
+Precip Last 24h =
+VAR _H = [Now Hour]
+VAR _E = 1 / 2880
+RETURN
+    IF ( [Selected Location Count] = 1,
+        CALCULATE ( SUM ( Fact_Hourly[Precip_mm] ), REMOVEFILTERS ( Dim_Date ), REMOVEFILTERS ( Dim_Hour ),
+            Fact_Hourly[DateTime] >= _H - 1 - _E && Fact_Hourly[DateTime] < _H - _E ) + 0 )
+
+Precip Next 24h =
+VAR _H = [Now Hour]
+VAR _E = 1 / 2880
+RETURN
+    IF ( [Selected Location Count] = 1,
+        CALCULATE ( SUM ( Fact_Hourly[Precip_mm] ), REMOVEFILTERS ( Dim_Date ), REMOVEFILTERS ( Dim_Hour ),
+            Fact_Hourly[DateTime] >= _H - _E && Fact_Hourly[DateTime] < _H + 1 - _E ) + 0 )
+
+Precip Sentence =
+VAR _N = [Precip Next 24h]
+RETURN
+    IF ( NOT ISBLANK ( _N ),
+        IF ( _N < 0.05, "None expected in the next 24 hours",
+            FORMAT ( _N, "0.0" ) & " mm expected in the next 24 hours" ) )
+
+Visibility Now km =
+VAR _H = [Now Hour]
+RETURN
+    IF ( [Selected Location Count] = 1,
+        CALCULATE ( MAX ( Fact_Hourly[Visibility_m] ), REMOVEFILTERS ( Dim_Date ), REMOVEFILTERS ( Dim_Hour ),
+            Fact_Hourly[Date] = DATE ( YEAR ( _H ), MONTH ( _H ), DAY ( _H ) ),
+            Fact_Hourly[Hour] = HOUR ( _H ) ) / 1000 )
+
+Visibility Sentence =
+VAR _H = [Now Hour]
+VAR _E = 1 / 2880
+VAR _M =
+    IF ( [Selected Location Count] = 1,
+        CALCULATE ( MIN ( Fact_Hourly[Visibility_m] ), REMOVEFILTERS ( Dim_Date ), REMOVEFILTERS ( Dim_Hour ),
+            Fact_Hourly[DateTime] >= _H - _E && Fact_Hourly[DateTime] < _H + 1 - _E ) / 1000 )
+RETURN IF ( NOT ISBLANK ( _M ), "Lowest in the next 24 hours: " & FORMAT ( _M, "0" ) & " km" )
+
+Pressure Change 3h =
+VAR _H = [Now Hour]
+VAR _E = 1 / 2880
+VAR _Now =
+    CALCULATE ( MAX ( Fact_Hourly[PressureMSL_hPa] ), REMOVEFILTERS ( Dim_Date ), REMOVEFILTERS ( Dim_Hour ),
+        Fact_Hourly[DateTime] >= _H - _E && Fact_Hourly[DateTime] < _H + _E )
+VAR _Then =
+    CALCULATE ( MAX ( Fact_Hourly[PressureMSL_hPa] ), REMOVEFILTERS ( Dim_Date ), REMOVEFILTERS ( Dim_Hour ),
+        Fact_Hourly[DateTime] >= _H - 3 / 24 - _E && Fact_Hourly[DateTime] < _H - 3 / 24 + _E )
+RETURN IF ( [Selected Location Count] = 1 && NOT ISBLANK ( _Now ) && NOT ISBLANK ( _Then ), _Now - _Then )
+
+Pressure Sentence =
+VAR _C = [Pressure Change 3h]
+RETURN
+    IF ( NOT ISBLANK ( _C ),
+        IF ( ROUND ( _C, 1 ) = 0, "No change in the last 3 hours",
+            IF ( _C > 0, "Up ", "Down " ) & FORMAT ( ABS ( _C ), "0.0" ) & " hPa in the last 3 hours" ) )

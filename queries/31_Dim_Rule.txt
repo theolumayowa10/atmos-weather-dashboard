@@ -1,0 +1,43 @@
+// Evidence register (Methods tab section 3).  Disconnected; read by the tooltip pages.
+let
+    Source = #table(
+        type table [RuleID = text, Card = text, Task = text, Crop = text, RuleText = text, Threshold = text,
+                    Unit = text, Status = text, SourceShort = text, SourceURL = text, Limitation = text, SortOrder = Int64.Type],
+        {
+            {"AG1", "Spray", "Insecticide spraying", "Cowpea", "No spray window if estimated 2 m wind exceeds the limit",
+             "6 (2 m); 10 m wind x 0.748 (FAO-56 eq. 47)", "km/h", "Published, adapted",
+             "IITA, Guide to cowpea production in Northern Nigeria",
+             "https://e-catalogs.taat-africa.org/documents/gXagR14m4YfuBmaGpraLNwNKoO1pYcEXTNDQ0yEi.pdf",
+             "Cowpea, knapsack practice; guide gives no measurement height; hourly grid-cell mean wind, gusts ignored", 1},
+            {"AG2", "Spray", "Insecticide spraying", "Cowpea", "Spray only in the 06-09, 09-12 and 15-18 blocks",
+             "Avoid the hottest time of day (12-15 block)", "block", "Published advice; block choice Provisional",
+             "IITA, Guide to cowpea production in Northern Nigeria",
+             "https://e-catalogs.taat-africa.org/documents/gXagR14m4YfuBmaGpraLNwNKoO1pYcEXTNDQ0yEi.pdf",
+             "The hottest hour varies by day and LGA", 2},
+            {"AG3", "Spray", "Spraying", "Any", "0 mm forecast rain, rain chance <= 30% in the block and the next block",
+             "0 mm; 30%", "mm; %", "Provisional", "Atmos heuristic", "",
+             "Rain-free periods are product-specific; the product label always takes precedence", 3},
+            {"AG4", "Spray", "Spraying", "Any", "Considered, not adopted: steady wind 3-15 km/h, avoid calm air",
+             "3-15", "km/h", "Published elsewhere", "GRDC, Managing spray drift",
+             "https://cdn.shopify.com/s/files/1/0322/5937/5244/files/GRDC_Managing_Spray_Drift.pdf",
+             "Australian boom-spray guidance; recorded for review", 4},
+            {"AG5", "Field work", "Tillage, machinery, heavy manual work", "Any",
+             "Not suitable if rain >= 5 mm that day or >= 10 mm the day before", "5; 10", "mm", "Provisional (adapted)",
+             "Londrina, Brazil field-workability study", "https://www.redalyc.org/pdf/4457/445744116017.pdf",
+             "Different soils and climate; ignores soil texture, drainage and cumulative wetness", 5},
+            {"AG6", "Heat", "Outdoor work", "Any", "NWS Heat Index categories from hourly temperature and humidity",
+             "26.7 / 32.2 / 39.4 / 51.7", "°C", "Published, adapted", "NOAA WPC, The Heat Index Equation",
+             "https://www.wpc.ncep.noaa.gov/html/heatindex_equation.shtml",
+             "Shade and light wind assumed; not WBGT; not an occupational exposure limit", 6},
+            {"AG7", "Maize", "Flowering", "Maize", "Seed-set heat risk when daily Tmax >= 37.9 °C (user switch)",
+             "37.9", "°C", "Published, adapted", "From the floret to the canopy (PMC10721465)",
+             "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC10721465/",
+             "Synthesis across studies; cultivars differ; air temperature is not tissue temperature", 7},
+            {"AG8", "Rain days", "Rain-day counts", "Any", "Rain day >= 1 mm (default) or >= 5 mm (switch)",
+             "1; 5", "mm", "Published (1 mm)", "ETCCDI index definitions",
+             "https://etccdi.pacificclimate.org/list_27_indices.shtml",
+             "Model over-frequency of light rain; compared model-to-model only", 8}
+        }
+    )
+in
+    Source

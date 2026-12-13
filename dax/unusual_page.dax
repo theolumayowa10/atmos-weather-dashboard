@@ -1,0 +1,132 @@
+// Atmos — Unusual page. Approved rule (unchanged): a day is flagged when Tmax or Tmin is more than 2 SD from the
+// 1991–2020 normal, or rain is above P95, on Archive rows with ClimStatus = "Available" only (flags precomputed in Power Query).
+// Persistent departure = Roll30_DepTmean_C / Roll30_PctAboveNormal, shown separately, never combined with the flags.
+
+DEFINE
+// ---------- Planned base measures (folder: Unusual) ----------
+MEASURE _Measures[Scored Days] =
+    CALCULATE ( COUNTROWS ( Fact_Daily ),
+        Fact_Daily[DataSource] = "Archive", Fact_Daily[ClimStatus] = "Available", NOT ISBLANK ( Fact_Daily[IsAnomaly] ) ) + 0
+MEASURE _Measures[Anomalous Days] =
+    CALCULATE ( COUNTROWS ( Fact_Daily ),
+        Fact_Daily[DataSource] = "Archive", Fact_Daily[ClimStatus] = "Available", Fact_Daily[IsAnomaly] = 1 ) + 0
+MEASURE _Measures[Anomalous Days Hot Day] =
+    CALCULATE ( COUNTROWS ( Fact_Daily ), Fact_Daily[DataSource] = "Archive", Fact_Daily[ClimStatus] = "Available", Fact_Daily[IsHotDay] = 1 ) + 0
+MEASURE _Measures[Anomalous Days Cool Day] =
+    CALCULATE ( COUNTROWS ( Fact_Daily ), Fact_Daily[DataSource] = "Archive", Fact_Daily[ClimStatus] = "Available", Fact_Daily[IsCoolDay] = 1 ) + 0
+MEASURE _Measures[Anomalous Days Warm Night] =
+    CALCULATE ( COUNTROWS ( Fact_Daily ), Fact_Daily[DataSource] = "Archive", Fact_Daily[ClimStatus] = "Available", Fact_Daily[IsWarmNight] = 1 ) + 0
+MEASURE _Measures[Anomalous Days Cool Night] =
+    CALCULATE ( COUNTROWS ( Fact_Daily ), Fact_Daily[DataSource] = "Archive", Fact_Daily[ClimStatus] = "Available", Fact_Daily[IsCoolNight] = 1 ) + 0
+MEASURE _Measures[Anomalous Days Very Wet] =
+    CALCULATE ( COUNTROWS ( Fact_Daily ), Fact_Daily[DataSource] = "Archive", Fact_Daily[ClimStatus] = "Available", Fact_Daily[IsVeryWetDay] = 1 ) + 0
+MEASURE _Measures[Max abs(z)] =
+    MAXX (
+        CALCULATETABLE ( Fact_Daily, Fact_Daily[DataSource] = "Archive", Fact_Daily[ClimStatus] = "Available" ),
+        MAX ( ABS ( Fact_Daily[ZTmax] ), ABS ( Fact_Daily[ZTmin] ) ) )
+
+// ---------- Page measures (folder: Unusual Page) — need exactly one location ----------
+MEASURE _Measures[Unu Scored] =
+    IF ( [Selected Location Count] = 1 && [Scored Days] > 0, 1 )
+MEASURE _Measures[Unu Label] =
+    IF ( [Unu Scored] = 1,
+        COALESCE ( CALCULATE ( SELECTEDVALUE ( Fact_Daily[AnomalyLabel] ),
+            Fact_Daily[DataSource] = "Archive", Fact_Daily[ClimStatus] = "Available" ), "None" ) )
+MEASURE _Measures[Unu ZTmax] =
+    IF ( [Unu Scored] = 1, CALCULATE ( MAX ( Fact_Daily[ZTmax] ), Fact_Daily[DataSource] = "Archive", Fact_Daily[ClimStatus] = "Available" ) )
+MEASURE _Measures[Unu ZTmin] =
+    IF ( [Unu Scored] = 1, CALCULATE ( MAX ( Fact_Daily[ZTmin] ), Fact_Daily[DataSource] = "Archive", Fact_Daily[ClimStatus] = "Available" ) )
+MEASURE _Measures[Unu Rain] =
+    IF ( [Unu Scored] = 1, CALCULATE ( MAX ( Fact_Daily[ClimPrecip_mm] ), Fact_Daily[DataSource] = "Archive", Fact_Daily[ClimStatus] = "Available" ) )
+MEASURE _Measures[Unu P95] =
+    IF ( [Unu Scored] = 1, CALCULATE ( MAX ( Fact_Daily[P95Wet_mm] ), Fact_Daily[DataSource] = "Archive", Fact_Daily[ClimStatus] = "Available" ) )
+MEASURE _Measures[Unu Roll30 Dep] =
+    IF ( [Unu Scored] = 1, CALCULATE ( MAX ( Fact_Daily[Roll30_DepTmean_C] ), Fact_Daily[DataSource] = "Archive" ) )
+MEASURE _Measures[Unu Roll30 Pct] =
+    IF ( [Unu Scored] = 1, CALCULATE ( MAX ( Fact_Daily[Roll30_PctAboveNormal] ), Fact_Daily[DataSource] = "Archive" ) )
+
+MEASURE _Measures[Unu First Date] =
+    CALCULATE ( MIN ( Fact_Daily[Date] ), REMOVEFILTERS ( Dim_Date ),
+        Fact_Daily[DataSource] = "Archive", Fact_Daily[ClimStatus] = "Available", NOT ISBLANK ( Fact_Daily[IsAnomaly] ) )
+MEASURE _Measures[Unu Last Date] =
+    CALCULATE ( MAX ( Fact_Daily[Date] ), REMOVEFILTERS ( Dim_Date ),
+        Fact_Daily[DataSource] = "Archive", Fact_Daily[ClimStatus] = "Available", NOT ISBLANK ( Fact_Daily[IsAnomaly] ) )
+
+// Card format: LABEL|VALUE|DETAIL
+MEASURE _Measures[Unu Card 1] =
+    VAR _S = CALCULATE ( [Scored Days], REMOVEFILTERS ( Dim_Date ) )
+    VAR _A = CALCULATE ( [Anomalous Days], REMOVEFILTERS ( Dim_Date ) )
+    RETURN IF ( [Selected Location Count] = 1 && _S > 0,
+        "FLAGGED DAYS|" & _A & " of " & _S & "|" & FORMAT ( DIVIDE ( _A, _S ), "0%" ) & " of scored days, "
+            & FORMAT ( [Unu First Date], "d mmm yyyy" ) & " – " & FORMAT ( [Unu Last Date], "d mmm yyyy" ) )
+MEASURE _Measures[Unu Card 2] =
+    VAR _A = CALCULATE ( [Anomalous Days], REMOVEFILTERS ( Dim_Date ) )
+    VAR _T =
+        ADDCOLUMNS (
+            DATATABLE ( "T", STRING, "O", INTEGER, { { "Warm night", 1 }, { "Hot day", 2 }, { "Very wet day", 3 }, { "Cool day", 4 }, { "Cool night", 5 } } ),
+            "N", SWITCH ( [T],
+                "Warm night", CALCULATE ( [Anomalous Days Warm Night], REMOVEFILTERS ( Dim_Date ) ),
+                "Hot day", CALCULATE ( [Anomalous Days Hot Day], REMOVEFILTERS ( Dim_Date ) ),
+                "Very wet day", CALCULATE ( [Anomalous Days Very Wet], REMOVEFILTERS ( Dim_Date ) ),
+                "Cool day", CALCULATE ( [Anomalous Days Cool Day], REMOVEFILTERS ( Dim_Date ) ),
+                "Cool night", CALCULATE ( [Anomalous Days Cool Night], REMOVEFILTERS ( Dim_Date ) ) ) )
+    VAR _Top = TOPN ( 1, _T, [N], DESC, [O], ASC )
+    VAR _Name = MAXX ( _Top, [T] )
+    VAR _N = MAXX ( _Top, [N] )
+    RETURN IF ( [Selected Location Count] = 1 && _A > 0,
+        "MOST COMMON FLAG|" & _Name & "|" & _N & " of the " & _A & " flagged days",
+        IF ( [Selected Location Count] = 1, "MOST COMMON FLAG|None|No flagged days in the window" ) )
+MEASURE _Measures[Unu Card 3] =
+    VAR _D = CALCULATE ( MAX ( Fact_Daily[Date] ), REMOVEFILTERS ( Dim_Date ),
+        Fact_Daily[DataSource] = "Archive", NOT ISBLANK ( Fact_Daily[Roll30_DepTmean_C] ) )
+    VAR _V = CALCULATE ( MAX ( Fact_Daily[Roll30_DepTmean_C] ), REMOVEFILTERS ( Dim_Date ), Fact_Daily[Date] = _D, Fact_Daily[DataSource] = "Archive" )
+    VAR _P = CALCULATE ( MAX ( Fact_Daily[Roll30_PctAboveNormal] ), REMOVEFILTERS ( Dim_Date ), Fact_Daily[Date] = _D, Fact_Daily[DataSource] = "Archive" )
+    RETURN IF ( [Selected Location Count] = 1 && NOT ISBLANK ( _V ),
+        "LAST 30 DAYS VS NORMAL|" & IF ( _V >= 0, "+", "" ) & FORMAT ( _V, "0.0" ) & "°C|"
+            & FORMAT ( _P, "0%" ) & " of days above normal, to " & FORMAT ( _D, "d mmm yyyy" ) )
+MEASURE _Measures[Unu Card 4] =
+    VAR _R =
+        CALCULATETABLE ( Fact_Daily, REMOVEFILTERS ( Dim_Date ),
+            Fact_Daily[DataSource] = "Archive", Fact_Daily[ClimStatus] = "Available" )
+    VAR _R2 = ADDCOLUMNS ( _R, "@Z", MAX ( ABS ( Fact_Daily[ZTmax] ), ABS ( Fact_Daily[ZTmin] ) ) )
+    VAR _Top = TOPN ( 1, _R2, [@Z], DESC, Fact_Daily[Date], DESC )
+    VAR _Z = MAXX ( _Top, [@Z] )
+    VAR _Day = MAXX ( _Top, Fact_Daily[Date] )
+    VAR _Zx = MAXX ( _Top, Fact_Daily[ZTmax] )
+    VAR _Zn = MAXX ( _Top, Fact_Daily[ZTmin] )
+    VAR _UseMax = ABS ( _Zx ) >= ABS ( _Zn )
+    VAR _Zs = IF ( _UseMax, _Zx, _Zn )
+    VAR _What = IF ( _UseMax, "Daytime high", "Night-time low" ) & IF ( _Zs >= 0, " above", " below" ) & " normal"
+    RETURN IF ( [Selected Location Count] = 1 && NOT ISBLANK ( _Z ),
+        "LARGEST TEMPERATURE DEPARTURE|" & FORMAT ( _Z, "0.0" ) & " SD|" & _What & ", " & FORMAT ( _Day, "d mmm yyyy" ) )
+
+// Two caption lines, split on |
+MEASURE _Measures[Unu Caption] =
+    "Flagged: high or low more than 2 SD from the 1991–2020 normal, or rain above the 95th percentile. ERA5 / ERA5-Land, "
+        & FORMAT ( [Unu First Date], "d mmm yyyy" ) & " – " & FORMAT ( [Unu Last Date], "d mmm yyyy" )
+        & "|Flags measure warmth relative to 1991–2020. Night-time lows vary little in the rainy season, so a steady warm shift crosses 2 SD more often then."
+
+EVALUATE
+ROW (
+    "Scored", CALCULATE ( [Scored Days] ),
+    "Anom", [Anomalous Days],
+    "Hot", [Anomalous Days Hot Day], "CoolD", [Anomalous Days Cool Day], "WarmN", [Anomalous Days Warm Night],
+    "CoolN", [Anomalous Days Cool Night], "Wet", [Anomalous Days Very Wet], "MaxZ", [Max abs(z)]
+)
+EVALUATE
+SELECTCOLUMNS (
+    FILTER ( ALL ( Dim_Location ), Dim_Location[LocationKey] IN { 6, 19, 20 } ),
+    "Loc", Dim_Location[LocationName],
+    "C1", CALCULATE ( [Unu Card 1] ), "C2", CALCULATE ( [Unu Card 2] ),
+    "C3", CALCULATE ( [Unu Card 3] ), "C4", CALCULATE ( [Unu Card 4] ), "Cap", CALCULATE ( [Unu Caption] )
+)
+EVALUATE
+CALCULATETABLE (
+    FILTER (
+        ADDCOLUMNS ( VALUES ( Dim_Date[Date] ),
+            "Sc", [Unu Scored], "Lab", [Unu Label], "Zx", [Unu ZTmax], "Zn", [Unu ZTmin],
+            "Rain", [Unu Rain], "P95", [Unu P95], "R30", [Unu Roll30 Dep], "R30P", [Unu Roll30 Pct] ),
+        [Sc] = 1 ),
+    Dim_Location[LocationKey] = 6
+)
+ORDER BY Dim_Date[Date]
