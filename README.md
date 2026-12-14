@@ -4,9 +4,9 @@ A weather dashboard for **Ondo State's 18 LGAs**, with **Lagos and Abuja as benc
 
 Every morning in Ondo State someone needs to know whether they can work on the farm today. Atmos turns free Open-Meteo data into that answer: today's conditions, the next 10 days, comparisons with 1991-2020 normals, and planning rules for spray windows, field-work days and heat stress.
 
-![Today page](01_today_dark.jpg)
+![Today page](images/01_today_dark.jpg)
 
-![Planning page](13_planning_dark.jpg)
+![Planning page](images/13_planning_dark.jpg)
 
 ## Pages (each in a dark and a light theme)
 
@@ -49,7 +49,7 @@ Power BI Desktop (DAX, Power Query) with Deneb (Vega-Lite) custom visuals. The v
 ## What is in this repository
 | Path | Contents |
 |---|---|
-| `01_…jpg` to `16_…jpg` | Screenshots of the pages in dark and light themes |
+| `images/` | Screenshots of the pages in dark and light themes |
 | `queries/` | Power Query (M) code, one file per query |
 | `dax/` | DAX measures |
 | `scripts/` | Python that generates the Compare, Unusual, Planning and tooltip visuals |
